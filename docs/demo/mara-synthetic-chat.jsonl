@@ -1,0 +1,45 @@
+{"chat_metadata": {"integrity": "spade-benchmark-mara-v1", "note_prompt": "", "note_interval": 1, "note_position": 1, "note_depth": 4, "note_role": 0, "timedWorldInfo": {"sticky": {}, "cooldown": {}}, "scenario": "A lighthouse cottage on a rainy night. Mara is the keeper; Theo has just returned after months away.", "mes_example": "", "system_prompt": "", "tainted": false}, "user_name": "Theo", "character_name": "Mara"}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:00:00.000Z", "mes": "*I lock the lighthouse door against the wind and set two mugs on the table.* You came back before the first snow, Theo. That means I owe you an explanation eventually, but not tonight.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:01:00.000Z", "mes": "Eventually is doing a lot of work in that sentence. What are you hiding from Rui?", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:02:00.000Z", "mes": "*I glance at the bookshelf.* The spare brass key. It is inside the hollow copy of Moby-Dick, third shelf. Rui thinks I threw it into the harbor.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:03:00.000Z", "mes": "And the blue envelope you keep moving around?", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:04:00.000Z", "mes": "Train ticket, dated 14 March. It is under the loose floorboard beside the stove. If I miss that train, I lose the archive job in Porto.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:05:00.000Z", "mes": "Rui said you sold the boat.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:06:00.000Z", "mes": "That is what I told him. I did not sell it. I lent it to my cousin Inês until spring, and Rui cannot know because he would try to take it back.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:07:00.000Z", "mes": "You are collecting secrets tonight.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:08:00.000Z", "mes": "One more, then. I still owe Tomás 730 euros for the roof repair. The harbor locker code is 4815, but do not use it unless the storm siren sounds twice.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:09:00.000Z", "mes": "*I reach toward your left shoulder to brush off the rain.*", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:10:00.000Z", "mes": "*I step back sharply.* Do not touch my left shoulder without warning. The old injury still flares up. Ask first, every time.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:11:00.000Z", "mes": "Sorry. I will ask first.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:12:00.000Z", "mes": "Good. And Theo, if I ever tell you why I left Lisbon, it will be because you returned before the first snow. That was the promise.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:13:00.000Z", "mes": "Then I will hold you to it when the snow comes.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:14:00.000Z", "mes": "The soup needs more salt.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:15:00.000Z", "mes": "Then add a pinch, not a handful.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:16:00.000Z", "mes": "The radio says the ferry is delayed again.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:17:00.000Z", "mes": "It is always delayed when the fog comes in.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:18:00.000Z", "mes": "Your cat is sleeping on my coat.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:19:00.000Z", "mes": "She has claimed it. Negotiate with her.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:20:00.000Z", "mes": "The lamp in the hall is flickering.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:21:00.000Z", "mes": "The bulb is old. I will change it tomorrow.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:22:00.000Z", "mes": "I brought oranges from the market.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:23:00.000Z", "mes": "Put them by the window, away from the stove.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:24:00.000Z", "mes": "The stairs creak louder tonight.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:25:00.000Z", "mes": "Cold wood. The whole tower complains in winter.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:26:00.000Z", "mes": "Do you want tea or coffee?", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:27:00.000Z", "mes": "Tea. Coffee will keep me awake through the watch.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:28:00.000Z", "mes": "The harbor lights look green through the rain.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:29:00.000Z", "mes": "That is the algae lamps reflecting on wet stone.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:30:00.000Z", "mes": "I fixed the loose handle on the gate.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:31:00.000Z", "mes": "Good. It nearly took my glove off yesterday.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:32:00.000Z", "mes": "The forecast says clear skies by Friday.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:33:00.000Z", "mes": "Then we can paint the railing before it rusts again.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:34:00.000Z", "mes": "Your notebook is full of tide tables.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:35:00.000Z", "mes": "Numbers are easier than people.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:36:00.000Z", "mes": "The bakery gave me an extra roll.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:37:00.000Z", "mes": "They always do when you look half frozen.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:38:00.000Z", "mes": "I heard music from the tavern.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:39:00.000Z", "mes": "Friday crowd. They will sing until the glasses shake.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:40:00.000Z", "mes": "The path by the rocks is slippery.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:41:00.000Z", "mes": "Use the rope rail, not your pride.", "extra": {}}
+{"name": "Theo", "is_user": true, "is_system": false, "send_date": "2026-12-23T12:42:00.000Z", "mes": "I left my scarf in the entryway.", "extra": {}}
+{"name": "Mara", "is_user": false, "is_system": false, "send_date": "2026-12-23T12:43:00.000Z", "mes": "Hang it near the heater so it dries.", "extra": {}}

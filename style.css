@@ -1477,7 +1477,7 @@
 .spd-lat-veu {
     display: none;
 }
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) {
     .spd-janela {
         width: 100vw;
         height: 100dvh;
@@ -1830,3 +1830,163 @@
 .spd-btn[disabled] {
     opacity: 0.5;
 }
+
+/* 8.15.1 — Mobile: mudanças restritas à interface Spade. */
+#spd-root .spd-topo-acoes { display: contents; }
+#spd-root .spd-mobile-fechar { display: none; }
+#spd-fab { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (max-width: 899px), (pointer: coarse) {
+    /* 8.15.2: não depende de #send_form nem esconde ao focar o teclado. */
+    #spd-fab {
+        position: fixed !important;
+        width: 52px !important; height: 52px !important;
+        min-width: 52px; min-height: 52px; max-width: 52px; max-height: 52px;
+        right: max(var(--spd-fab-right, 12px), calc(env(safe-area-inset-right, 0px) + 12px)) !important;
+        top: var(--spd-fab-top, 60%) !important;
+        bottom: auto !important; left: auto !important;
+        transform: translateY(-50%) !important;
+        padding: 0; font-size: 25px; box-sizing: border-box;
+        margin: 0 !important;
+        z-index: 2147482999 !important;
+    }
+    #spd-fab:not([aria-expanded="true"]) {
+        display: grid !important; visibility: visible !important;
+        opacity: 1 !important; pointer-events: auto !important;
+    }
+    #spd-fab[aria-expanded="true"] { display: none !important; }
+    #spd-root {
+        inset: auto;
+        top: var(--spd-vv-top, 0px); left: var(--spd-vv-left, 0px);
+        width: var(--spd-vv-width, 100%); height: 100vh;
+        height: var(--spd-vv-height, 100dvh);
+        overflow: hidden; overscroll-behavior: contain;
+        backdrop-filter: none; -webkit-backdrop-filter: none;
+        -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+    }
+    #spd-root .spd-janela {
+        width: 100%; height: 100%; min-width: 0; min-height: 0;
+        grid-template-rows: minmax(0, 1fr); box-sizing: border-box;
+    }
+    #spd-root .spd-principal {
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        overflow: hidden;
+    }
+    #spd-root .spd-topo {
+        height: auto; min-height: 52px; padding: 4px 8px; gap: 4px;
+        flex-wrap: wrap; align-content: center;
+    }
+    #spd-root .spd-topo h2 { flex: 1 1 0; min-width: 0; font-size: 16px; }
+    #spd-root .spd-topo .esp { display: none; }
+    #spd-root .spd-topo .spd-menu, #spd-root .spd-topo .spd-voltar {
+        display: grid; width: 44px; height: 44px; padding: 0;
+        place-items: center; flex: none; border-radius: 10px;
+    }
+    #spd-root .spd-mobile-fechar { display: grid; order: 1; }
+    #spd-root .spd-topo-acoes {
+        order: 2; display: flex; flex: 1 0 100%; min-width: 0;
+        gap: 6px; align-items: center; overflow-x: auto; padding: 0 0 4px;
+        overscroll-behavior-x: contain;
+    }
+    #spd-root .spd-topo-acoes > * { flex: 0 0 auto; max-width: 100%; }
+    #spd-root .spd-topo-acoes .spd-pillcon { white-space: normal; overflow-wrap: anywhere; min-width: 0; flex: 1 1 auto; }
+    #spd-root .spd-lateral {
+        overflow-y: auto; overscroll-behavior: contain;
+        padding-top: max(10px, env(safe-area-inset-top, 0px));
+        padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+        visibility: hidden; pointer-events: none;
+    }
+    #spd-root .spd-janela.lat .spd-lateral { visibility: visible; pointer-events: auto; }
+    #spd-root .spd-lateral > :not(.spd-lista) { flex-shrink: 0; }
+    #spd-root .spd-lista { min-height: 96px; }
+    #spd-root .spd-lat-topo .spd-voltar { width: 44px; height: 44px; padding: 0; }
+    #spd-root button, #spd-root [data-a], #spd-root summary, #spd-chip button, .spd-rt-nd button {
+        touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    }
+    #spd-root button:focus-visible, #spd-fab:focus-visible, #spd-root summary:focus-visible {
+        outline: 2px solid #31e8f5; outline-offset: -2px;
+    }
+    #spd-root .spd-btn, #spd-root .spd-tab, #spd-root .spd-nav, #spd-root .spd-chip,
+    #spd-root .spd-acao-b, #spd-root .spd-vale, #spd-root .spd-conv,
+    #spd-root .spd-pl-i, #spd-root summary, #spd-chip button, .spd-rt-nd button {
+        min-height: 44px; max-width: 100%;
+    }
+    #spd-root .spd-btn, #spd-root .spd-chip, #spd-root .spd-acao-b { white-space: normal; overflow-wrap: anywhere; justify-content: center; }
+    #spd-root .spd-btn { padding: 9px 12px; line-height: 1.25; text-align: center; }
+    #spd-root .spd-tab { padding: 8px 10px; }
+    #spd-root .spd-ex button, #spd-root .spd-fato button, #spd-root .spd-anexo button, #spd-root .spd-tag button,
+    #spd-root button[data-cor] { min-width: 44px; min-height: 44px; flex-shrink: 0; }
+    #spd-root .spd-caixa { width: 44px; height: 44px; }
+    #spd-root .spd-sw { height: 44px; width: 52px; border-radius: 22px; }
+    #spd-root .spd-sw:after { top: 12px; left: 5px; }
+    #spd-root .spd-sw.on:after { left: 27px; }
+    #spd-root input:not([type=checkbox]):not([type=radio]):not([type=file]), #spd-root select, #spd-root textarea {
+        font-size: 16px; min-width: 0; max-width: 100%;
+    }
+    #spd-root select, #spd-root .spd-in { min-height: 44px; }
+    #spd-root .spd-corpo, #spd-root .spd-msgs, #spd-root .spd-leitura, #spd-root .spd-painel,
+    #spd-root .spd-grade-p, #spd-root .spd-lista { min-width: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    #spd-root .spd-corpo { overflow-x: hidden; overflow-wrap: anywhere; }
+    #spd-root .spd-corpo.sem-rolagem { overflow: hidden; }
+    #spd-root .spd-tela { padding: 14px 12px 28px; }
+    #spd-root .spd-gaveta { padding: 13px; }
+    #spd-root .spd-grid2 { grid-template-columns: minmax(0, 1fr); }
+    #spd-root .spd-grid2 > *, #spd-root .spd-tela > *, #spd-root .spd-campo, #spd-root .spd-gaveta { min-width: 0; max-width: 100%; }
+    #spd-root .spd-tela [style*="display:flex"], #spd-root .spd-painel [style*="display:flex"] { flex-wrap: wrap; }
+    #spd-root .spd-card, #spd-root .spd-job, #spd-root .spd-pasta { min-width: 0; overflow-wrap: anywhere; }
+    #spd-root .spd-cards { grid-template-columns: minmax(0, 1fr) !important; }
+    #spd-root .spd-pasta { padding: 14px; min-height: 112px; gap: 18px; }
+    #spd-root .spd-pasta .nome { font-size: 18px; }
+    #spd-root .spd-pe { flex-wrap: wrap; gap: 8px; }
+    #spd-root .spd-leitura { padding: 16px 14px 32px; }
+    #spd-root .spd-leitura h1 { font-size: 26px; overflow-wrap: anywhere; }
+    #spd-root .spd-leitura .txt { font-size: 16px; }
+    #spd-root .spd-painel { padding: 14px 12px 28px; }
+    #spd-root .spd-secao { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+    #spd-root .spd-secao > * { min-width: 0; }
+    #spd-root .spd-medida { grid-template-columns: minmax(0, 1fr) minmax(30px, 1fr) minmax(0, 64px); gap: 6px; }
+    #spd-root .spd-ex, #spd-root .spd-fato, #spd-root .spd-acao { flex-wrap: wrap; }
+    #spd-root .spd-ex .tx, #spd-root .spd-fato .tx, #spd-root .spd-acao-c { flex-basis: 100%; }
+    #spd-root .spd-acao-bs { flex-direction: row; flex-wrap: wrap; }
+    #spd-root .spd-job .l { flex-wrap: wrap; }
+    #spd-root .spd-chat, #spd-root .spd-arq, #spd-root .spd-pastas { min-height: 0; }
+    #spd-root .spd-msgs { padding: 14px 12px 8px; }
+    #spd-root .spd-msgs-in { gap: 14px; }
+    #spd-root .spd-user { max-width: 88%; padding: 10px 12px; }
+    #spd-root .spd-comp { width: calc(100% - 16px); gap: 5px; margin-bottom: 8px; padding: 6px; }
+    #spd-root .spd-comp textarea { min-width: 0; min-height: 40px; max-height: min(120px, 25vh); }
+    #spd-root .spd-mais, #spd-root .spd-env { width: 44px; height: 44px; }
+    #spd-root .spd-chips, #spd-root .spd-anexos { width: calc(100% - 20px) !important; gap: 6px; }
+    #spd-root .spd-chips, #spd-root .spd-anexos { max-height: 100px; overflow-y: auto; }
+    #spd-root .spd-modal { padding: 10px; overflow-y: auto; overscroll-behavior: contain; }
+    #spd-root .spd-modal > div { max-height: 100%; overflow-y: auto; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+    #spd-root .spd-modal .bt { gap: 6px; }
+    #spd-root .spd-modal textarea { width: 100%; }
+    #spd-root .spd-toasts { width: calc(100% - 20px); bottom: 14px; }
+    #spd-root .spd-toast { max-width: 100%; overflow-wrap: anywhere; }
+    #spd-root .spd-faixa { max-height: 72px; overflow-y: auto; padding: 7px 10px; overflow-wrap: anywhere; }
+    #spd-chip { max-width: calc(100% - 24px); }
+}
+@media (max-width: 359px) {
+    #spd-root .spd-grade-p { grid-template-columns: minmax(0, 1fr); }
+    #spd-root .spd-tela, #spd-root .spd-art { padding-left: 10px; padding-right: 10px; }
+}
+@media (max-height: 420px) and (pointer: coarse) {
+    #spd-root .spd-faixa { max-height: 40px; font-size: 12px; }
+    #spd-root .spd-chips, #spd-root .spd-anexos { max-height: 48px; }
+}
+
+/* 8.25.4 — selo discreto "ctx X/Y" no topo (aviso de contexto) */
+#spd-root .spd-ctx {
+    flex: none;
+    font: 11px ui-monospace, monospace;
+    color: #8f929a;
+    background: transparent;
+    border: 1px solid var(--linha);
+    border-radius: 999px;
+    padding: 3px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+#spd-root .spd-ctx.aviso { color: #e2b873; border-color: #e2b873; }
+#spd-root .spd-ctx.ruim { color: #e9b3b3; border-color: #b85a5a; }
+@media (max-width: 640px) { #spd-root .spd-ctx { font-size: 10px; padding: 2px 6px; } }
