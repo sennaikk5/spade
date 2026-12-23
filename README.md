@@ -82,20 +82,30 @@ Do not leave backup copies of the extension inside `extensions/`. SillyTavern ma
 
 Without the server plugin, Spade data lives only in the browser. With it, Library files, memory, Description, settings mirror, and backups can be stored on SillyTavern's disk.
 
-1. Download the plugin from [sennaikk5/spade-fs](https://github.com/sennaikk5/spade-fs), then copy its `index.js` and `package.json` to:
+The plugin is **not** installed through SillyTavern's Extensions screen. It is a server plugin and must be placed in the `plugins` folder manually. For a new installation, install the plugin first, restart SillyTavern, and then install the Spade extension above. The extension also works without the plugin, but its data then stays only in the browser.
+
+1. Open [sennaikk5/spade-fs](https://github.com/sennaikk5/spade-fs), choose **Code → Download ZIP**, and extract it.
+2. Create this folder if it does not exist:
 
    ```text
    SillyTavern/plugins/spade-fs/
    ```
 
-2. In `SillyTavern/config.yaml`, set:
+3. Copy only `index.js` and `package.json` from the extracted plugin into that folder. The final layout must be:
+
+   ```text
+   SillyTavern/plugins/spade-fs/index.js
+   SillyTavern/plugins/spade-fs/package.json
+   ```
+
+4. In `SillyTavern/config.yaml`, set:
 
    ```yaml
    enableServerPlugins: true
    ```
 
-3. Restart SillyTavern.
-4. The terminal should show:
+5. Restart SillyTavern.
+6. The terminal should show:
 
    ```text
    [spade-fs] v2.3.1 loaded
