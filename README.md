@@ -140,6 +140,8 @@ Shows the current prompt estimate, recent files, active jobs, and shortcuts to W
 
 ### Library, Files, and Artifacts
 
+![Spade Library file screen](docs/images/library-file.jpg)
+
 Use folders for style examples, lore, rules, documents, sheets, and profiles.
 
 - Add a text file or attach one in Workspace.
@@ -151,6 +153,8 @@ Use folders for style examples, lore, rules, documents, sheets, and profiles.
 File types help Spade decide how material should be used. A style example, a hard rule, a lore document, and a character profile should not be treated as the same thing.
 
 ### Description
+
+![Spade Description screen](docs/images/description.jpg)
 
 Description is the stable identity layer. Good entries are short and behavioral:
 
@@ -165,6 +169,8 @@ Do not paste an entire novel, chat log, or world bible here. Put large material 
 
 ### Memory
 
+![Spade Memory and compaction screen](docs/images/memory-and-compaction.jpg)
+
 Memory stores story facts outside the visible chat. Review three things:
 
 1. **Is the fact true?**
@@ -177,7 +183,19 @@ Memory is associated with the character/chat context. Testing on a separate char
 
 ### Compaction and chapters
 
-Compaction hides older messages from the active history and keeps a summary plus recent messages. Chapters are for larger story arcs.
+These are related, but they are not the same thing:
+
+- **Compact context** is maintenance inside the current chapter. It hides older messages from the active history and keeps a summary plus the recent messages you choose to retain. Use it when the same scene or arc is continuing, but the visible history is getting too large.
+- **Close chapter** is a creative boundary. Use it when a major arc, location, relationship phase, or period of the story has ended and the next part should begin as a new chapter. The previous chapter can then be carried as summarized context instead of pretending the whole story is still one continuous scene.
+
+Spade does not call an AI to write the compaction/chapter summary. Export the material, summarize it outside Spade with the model or method you trust, review it, and paste the result back. That keeps this step explicit and avoids a hidden extra API call.
+
+The main controls are:
+
+- **Context limit** — the warning threshold for the prompt/history size.
+- **Recent messages kept** — how much of the current scene stays visible after compaction.
+- **Chapter summary budget** — how much room summarized chapter context may use.
+- **Undo last** — reverses the last compaction/chapter operation if the result is wrong.
 
 Before compacting:
 
@@ -202,6 +220,8 @@ Workspace is a backstage assistant, not the character. Use it to:
 Changes that affect the RP or files should appear as review cards. Read them before applying. Administrative talk in Workspace is not automatically story canon.
 
 ### Preview
+
+![Spade Prompt Preview screen](docs/images/prompt-preview.jpg)
 
 Preview shows the intended Spade blocks and estimated tokens. Use it when:
 
