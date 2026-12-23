@@ -6,8 +6,6 @@ It is built for people who run long, continuity-heavy RP with a strong model and
 
 > **Beta warning:** back up your chats before testing. Spade is aimed at premium models, has not been tested with presets, and should first be tried on a copied or disposable chat.
 
-![Extracted memory and prompt Preview](docs/images/memory-and-preview.jpg)
-
 ## What Spade does
 
 - **Memory with “who knows what”** — facts can carry knowledge boundaries, so a character can remember a secret without automatically revealing it to the wrong person.
@@ -32,13 +30,7 @@ In a synthetic 44-message chat, facts and secrets were planted early, memory was
 - **Directly comparable questions:** 3/4 on vs. 0/4 off.
 - **Preview overhead:** 2,339 tokens + 80 profile tokens; memory itself was 468 tokens and Spade rules were 1,701.
 
-This is a demonstration, not proof that Spade beats every other memory system. Method, scoring, and limitations are in [docs/demo.md](docs/demo.md). Screenshots below were cropped, joined, and translated for presentation.
-
-![Protecting secrets with Spade on and off](docs/images/secrets-on-vs-off.jpg)
-
-![Remembering a code and date with Spade on and off](docs/images/code-and-train-on-vs-off.jpg)
-
-![Promise, boundary, and debt](docs/images/promise-and-debt.jpg)
+This is a demonstration, not proof that Spade beats every other memory system. Method, scoring, and limitations are in [docs/demo.md](docs/demo.md).
 
 ## Who it is for
 
@@ -384,7 +376,6 @@ index.js                       Extension code
 style.css                      Extension styles
 docs/demo.md                   Synthetic demo method and limits
 docs/demo/                     Synthetic demo chat
-docs/images/                   README screenshots
 ```
 
 ## Status

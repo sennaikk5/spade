@@ -43,4 +43,4 @@ On the two directly comparable questions, the result was **3/4 with Spade on vs.
 - Manual neutral summary.
 - With Spade off, its rules, memory, and summary were absent; only the character card and latest 15 visible messages remained.
 - The original run produced an HTTP 200 diagnostic notice even though replies generated normally. That false-positive warning was fixed in 8.30.0; detailed diagnostics now stay collapsed in Preview.
-- Screenshots in the README were cropped, joined, and translated into English. They are presentation copies, not untouched raw screenshots.
+- Presentation screenshots are kept with the launch post rather than this repository.
