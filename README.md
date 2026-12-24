@@ -422,6 +422,6 @@ docs/images/                   README screenshots
 
 ## Status
 
-Spade 8.30.1 is a beta for testers who understand the limits above. Feedback is most useful when it identifies a concrete continuity failure, a confusing first-run step, unexpected token overhead, or a reproducible installation problem.
+Spade 8.30.2 is a beta for testers who understand the limits above. Feedback is most useful when it identifies a concrete continuity failure, a confusing first-run step, unexpected token overhead, or a reproducible installation problem.
 
 No license has been granted yet. The repository is public for beta testing and feedback; reuse or redistribution requires the author's permission.

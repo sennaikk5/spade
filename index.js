@@ -1,5 +1,5 @@
 /*
- * Spade v8.30.1 — memória, interpretação profunda, contexto, compactação e capítulos (SillyTavern).
+ * Spade v8.30.2 — memória, interpretação profunda, contexto, compactação e capítulos (SillyTavern).
  * Tudo num arquivo, sem import: o SillyTavern só é lido por SillyTavern.getContext().
  *
  * O que a v8 é (SPEC v8 + adendo A): um prompt SEMPRE na mesma ordem e curto,
@@ -47,7 +47,7 @@
             return SillyTavern.getContext();
         }
         const { eventSource, event_types } = ctx();
-        const VERSAO = '8.30.1';
+        const VERSAO = '8.30.2';
         // 8.28.0 — idioma ('pt' | 'en'). Em 'pt' todo texto sai como na 8.27.1.
         const en828 = () => getConfig().idioma828 === 'en';
         const tr828 = (pt, en) => (en828() ? en : pt);
@@ -282,6 +282,7 @@
             } catch (_) {
                 cfg = {};
             }
+            const tinhaConfigSalva = !!(cfg && typeof cfg === 'object' && Object.keys(cfg).length);
             if (!cfg.modelo && cfg.modeloEscritor) cfg.modelo = cfg.modeloEscritor; // 15.3: modeloEscritor → modelo
             if (cfg.estiloModo === 'leve' || cfg.estiloModo === 'forte') cfg.estiloModo = 'exemplos'; // 8.9.0
             // 8.26.0: instalação existente (já tem configuração salva, sem a chave nova) NÃO muda de prompt ao atualizar.
@@ -290,7 +291,7 @@
             CFG_REMOVIDOS.forEach((k) => delete cfg[k]); // 8.27.0/8.30.1: chaves antigas de 2ª IA nunca são usadas
             cfg.rtLigado = false; // 8.30.1: tempo real oculto e forçado desligado, mesmo em config antiga
             // 8.28.0: configuração já salva sem a chave = 'pt'; instalação nova = idioma do navegador (não-português = inglês)
-            if (cfg && typeof cfg === 'object' && !('idioma828' in cfg)) cfg.idioma828 = Object.keys(cfg).length || /^pt/i.test(globalThis.navigator?.language || 'pt') ? 'pt' : 'en';
+            if (cfg && typeof cfg === 'object' && !('idioma828' in cfg)) cfg.idioma828 = tinhaConfigSalva || /^pt/i.test(globalThis.navigator?.language || 'pt') ? 'pt' : 'en';
             if (!('nomeDasFichas' in cfg) && cfg.idioma828 === 'en') cfg.nomeDasFichas = 'Sheets';
             if (cfg.espacoOrganiza === 'avisar') cfg.espacoOrganiza = 'perguntar'; // evita que conversa administrativa vire cânone sem revisão
             return Object.assign({}, CFG_PADRAO, cfg);
