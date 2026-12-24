@@ -21,6 +21,14 @@ It is built for people who run long, continuity-heavy RP with a strong model and
 
 Spade does **not** replace SillyTavern's RP model. SillyTavern still generates the character's replies. Spade prepares memory, identity, files, summaries, and guidance around that generation.
 
+### Realism and character agency
+
+Spade is also meant to help the character remain a person with a life of their own, not a puppet waiting for the user's next plot instruction. Description, memory, current state, obligations, consequences, and knowledge boundaries give the RP model a basis for the character to be busy, tired, elsewhere, unwilling, or simply unaware of something the user did outside their view.
+
+For example, going to a place does not have to make the character conveniently appear there. She may have stayed home, gone somewhere else, or chosen not to come. Likewise, if the user does something the character did not see and was not told about, the character should not automatically know it just because it appeared in the chat history.
+
+This is guidance, not a guarantee: the RP model still writes the reply, and a weak model or contradictory card/lorebook/preset can ignore it. Spade's job is to keep the relevant identity, state, consequences, and who-knows-what boundaries present after older messages leave context.
+
 ## A short demonstration
 
 In a synthetic 44-message chat, facts and secrets were planted early, memory was extracted, and the chat was compacted to the latest 15 visible messages with a neutral summary containing none of the secrets.
@@ -323,7 +331,7 @@ Removing the extension does not automatically delete stored Spade data.
 ## Compatibility and known limits
 
 - **Beta:** expect bugs and breaking changes.
-- **Premium-first:** extraction and analysis quality depend heavily on the analysis model.
+- **Premium-first, not premium-only:** strong instruction-following models may work well, including smaller or cheaper ones, but extraction and analysis quality depend heavily on the analysis model and smaller-model setups are not yet tested.
 - **Presets:** not tested. A preset may duplicate, contradict, or reorder Spade's guidance.
 - **Providers:** NanoGPT tested for internal tasks; other OpenAI-compatible providers are experimental.
 - **Other memory tools:** running several memory/summary systems at once can duplicate facts and waste tokens. Test combinations carefully.
