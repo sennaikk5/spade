@@ -17,6 +17,7 @@ It is built for people who run long, continuity-heavy RP with a strong model and
 - **Preview** — inspect the blocks Spade intends to send, their order, and their estimated token cost before blaming the model or guessing what happened.
 - **Jobs** — memory updates, file analysis, summaries, and organization run as visible background tasks. Proposals are reviewed before they become active notes or memory.
 - **Consequences and pacing guidance** — optional instructions that help actions leave marks and scenes move at a steadier pace.
+- **Voice and anti-repetition support** — Description, style examples, profile excerpts, and local repetition checks help the character keep her own speech and manner without turning one repeated gesture or phrase into her whole personality.
 - **Portuguese and English** — interface, warnings, diagnostics, and Spade's own AI tasks follow the language selected in Settings. Your chats, cards, and files are not translated.
 
 Spade does **not** replace SillyTavern's RP model. SillyTavern still generates the character's replies. Spade prepares memory, identity, files, summaries, and guidance around that generation.
@@ -28,6 +29,8 @@ Spade is also meant to help the character remain a person with a life of their o
 For example, going to a place does not have to make the character conveniently appear there. She may have stayed home, gone somewhere else, or chosen not to come. Likewise, if the user does something the character did not see and was not told about, the character should not automatically know it just because it appeared in the chat history.
 
 This is guidance, not a guarantee: the RP model still writes the reply, and a weak model or contradictory card/lorebook/preset can ignore it. Spade's job is to keep the relevant identity, state, consequences, and who-knows-what boundaries present after older messages leave context.
+
+The same identity layer helps against voice drift and repetition. In a long chat, a character can slowly become generic, repeat the same gestures, or start speaking like every other character. Spade keeps speech, temperament, style examples, and relationship state available, and its local repetition checks can surface recurring patterns without turning every repeated word into a hard ban. The goal is not to freeze the character: she should still change when the story earns that change, but she should change as herself.
 
 ## A short demonstration
 
