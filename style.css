@@ -1990,3 +1990,224 @@
 #spd-root .spd-ctx.aviso { color: #e2b873; border-color: #e2b873; }
 #spd-root .spd-ctx.ruim { color: #e9b3b3; border-color: #b85a5a; }
 @media (max-width: 640px) { #spd-root .spd-ctx { font-size: 10px; padding: 2px 6px; } }
+
+/* ============================================================
+   9.0.0-beta — visual novo "Arctic Harbor" (liquid glass leve)
+   Paleta: #08131F #16314A #2E4F6B #5F7F98 #A9BDC9 #E8EFF3
+   Regras de desempenho (celular fraco):
+   - NENHUM blur em tela cheia nem em superfície que rola (cards, gavetas):
+     vidro é gradiente translúcido + borda clara + brilho interno (barato).
+   - backdrop-filter só em superfícies pequenas e fixas: botão flutuante,
+     toast e modal — e some no modo leve, em toque (pointer: coarse) e
+     quando o navegador não suporta (classe spd-tema900-leve via JS).
+   - Sem imagem de fundo, sem animação nova; sombras curtas.
+   Desligar: Configurações → Visual → clássico (volta ao visual anterior)
+   ou leve (mesmas cores, tudo sólido, zero blur/transparência pesada).
+   ============================================================ */
+#spd-root.spd-tema900 {
+    --bg: #0b1c2c;
+    --lateral: rgba(8, 19, 31, 0.55);
+    --linha: rgba(169, 189, 201, 0.18);
+    --txt: #e8eff3;
+    --txt2: #b9cdd9;
+    --txt3: #7e97a9;
+    --verde: #4cc38a;
+    --verde2: #9fe8c0;
+    --ciano: #a9d8e8;
+    --campo: rgba(8, 19, 31, 0.55);
+    --campob: rgba(169, 189, 201, 0.28);
+    --btn: rgba(95, 127, 152, 0.18);
+    --btnb: rgba(169, 189, 201, 0.3);
+    --card: rgba(46, 79, 107, 0.28);
+    --cardb: rgba(169, 189, 201, 0.18);
+    background: radial-gradient(120% 90% at 50% 0%, rgba(46, 79, 107, 0.55), rgba(8, 19, 31, 0.88) 70%);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    letter-spacing: 0.01em;
+}
+#spd-root.spd-tema900 .spd-janela {
+    background: linear-gradient(165deg, rgba(46, 79, 107, 0.5), rgba(22, 49, 74, 0.92) 45%, rgba(8, 19, 31, 0.97));
+    border: 1px solid rgba(169, 189, 201, 0.3);
+    border-radius: 24px;
+    box-shadow: 0 24px 60px rgba(4, 10, 17, 0.55), inset 0 1px 0 rgba(232, 239, 243, 0.14);
+}
+#spd-root.spd-tema900 .spd-lateral {
+    background: linear-gradient(180deg, rgba(22, 49, 74, 0.45), rgba(8, 19, 31, 0.35));
+    border-right: 1px solid rgba(169, 189, 201, 0.16);
+}
+#spd-root.spd-tema900 .spd-nav { color: #c9d8e2; border: 1px solid transparent; }
+#spd-root.spd-tema900 .spd-nav:hover { background: rgba(169, 189, 201, 0.1); }
+#spd-root.spd-tema900 .spd-nav.on,
+#spd-root.spd-tema900 .spd-nav.ativa {
+    background: linear-gradient(135deg, rgba(232, 239, 243, 0.18), rgba(95, 127, 152, 0.22));
+    border-color: rgba(169, 189, 201, 0.35);
+    color: #e8eff3;
+    box-shadow: inset 0 1px 0 rgba(232, 239, 243, 0.18);
+}
+#spd-root.spd-tema900 .spd-gaveta,
+#spd-root.spd-tema900 .spd-card,
+#spd-root.spd-tema900 .spd-bloco,
+#spd-root.spd-tema900 .spd-dos,
+#spd-root.spd-tema900 .spd-job {
+    background: linear-gradient(160deg, rgba(232, 239, 243, 0.07), rgba(95, 127, 152, 0.1));
+    border: 1px solid rgba(169, 189, 201, 0.2);
+    border-radius: 16px;
+    box-shadow: inset 0 1px 0 rgba(232, 239, 243, 0.1);
+}
+#spd-root.spd-tema900 .spd-fato {
+    background: rgba(22, 49, 74, 0.35);
+    border: 1px solid rgba(169, 189, 201, 0.14);
+    border-radius: 12px;
+}
+#spd-root.spd-tema900 .spd-btn {
+    background: linear-gradient(160deg, rgba(232, 239, 243, 0.12), rgba(95, 127, 152, 0.16));
+    border: 1px solid rgba(169, 189, 201, 0.32);
+    color: #e8eff3;
+    border-radius: 12px;
+    box-shadow: inset 0 1px 0 rgba(232, 239, 243, 0.14);
+}
+#spd-root.spd-tema900 .spd-btn:hover { background: linear-gradient(160deg, rgba(232, 239, 243, 0.18), rgba(95, 127, 152, 0.24)); }
+#spd-root.spd-tema900 .spd-btn.prim,
+#spd-root.spd-tema900 .spd-btn.ciano {
+    background: linear-gradient(160deg, #e8eff3, #a9bdc9 55%, #5f7f98);
+    border-color: rgba(232, 239, 243, 0.6);
+    color: #08131f;
+    font-weight: 650;
+}
+#spd-root.spd-tema900 .spd-in,
+#spd-root.spd-tema900 .spd-ta,
+#spd-root.spd-tema900 .spd-sel {
+    background: rgba(8, 19, 31, 0.55);
+    border: 1px solid rgba(169, 189, 201, 0.28);
+    color: #e8eff3;
+    border-radius: 12px;
+}
+#spd-root.spd-tema900 .spd-in:focus,
+#spd-root.spd-tema900 .spd-ta:focus,
+#spd-root.spd-tema900 .spd-sel:focus {
+    border-color: #a9bdc9;
+    outline: 2px solid rgba(169, 189, 201, 0.35);
+    outline-offset: 1px;
+}
+#spd-root.spd-tema900 .spd-sw { background: rgba(95, 127, 152, 0.35); border: 1px solid rgba(169, 189, 201, 0.3); }
+#spd-root.spd-tema900 .spd-sw.on { background: linear-gradient(135deg, #5f7f98, #2e4f6b); }
+#spd-root.spd-tema900 .spd-tab { border: 1px solid rgba(169, 189, 201, 0.22); color: #a9bdc9; border-radius: 999px; }
+#spd-root.spd-tema900 .spd-tab.on { background: linear-gradient(160deg, #e8eff3, #a9bdc9); color: #08131f; font-weight: 650; }
+#spd-root.spd-tema900 .spd-aviso {
+    background: rgba(46, 79, 107, 0.35);
+    border: 1px solid rgba(169, 189, 201, 0.25);
+    border-radius: 12px;
+    color: #d7e4ec;
+}
+#spd-root.spd-tema900 .spd-aviso.bom { border-color: rgba(76, 195, 138, 0.45); }
+#spd-root.spd-tema900 .spd-aviso.ruim { border-color: rgba(233, 179, 179, 0.5); }
+#spd-root.spd-tema900 .sub { color: #a9bdc9; line-height: 1.5; }
+#spd-root.spd-tema900 h3,
+#spd-root.spd-tema900 h4 { color: #e8eff3; letter-spacing: 0.01em; }
+#spd-root.spd-tema900 .spd-barra { background: rgba(169, 189, 201, 0.18); border-radius: 999px; }
+#spd-root.spd-tema900 .spd-barra i { background: linear-gradient(90deg, #5f7f98, #a9bdc9); border-radius: 999px; }
+#spd-root.spd-tema900 .spd-tag,
+#spd-root.spd-tema900 .spd-chip,
+#spd-root.spd-tema900 .spd-ctx {
+    background: rgba(95, 127, 152, 0.22);
+    border: 1px solid rgba(169, 189, 201, 0.28);
+    color: #d7e4ec;
+}
+#spd-root.spd-tema900 .spd-modal { background: rgba(8, 19, 31, 0.62); }
+#spd-root.spd-tema900 .spd-modal > div,
+#spd-root.spd-tema900 .spd-toast {
+    background: linear-gradient(165deg, rgba(46, 79, 107, 0.82), rgba(8, 19, 31, 0.94));
+    border: 1px solid rgba(169, 189, 201, 0.35);
+    border-radius: 18px;
+    box-shadow: 0 18px 44px rgba(4, 10, 17, 0.5), inset 0 1px 0 rgba(232, 239, 243, 0.16);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+#spd-fab.spd-tema900 {
+    background: linear-gradient(160deg, rgba(232, 239, 243, 0.28), rgba(46, 79, 107, 0.72));
+    border: 1px solid rgba(232, 239, 243, 0.45);
+    color: #e8eff3;
+    box-shadow: 0 8px 24px rgba(4, 10, 17, 0.45), inset 0 1px 0 rgba(232, 239, 243, 0.35);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+#spd-fab.spd-tema900 .n { background: #e8eff3; color: #08131f; }
+/* Modo leve: mesmas cores, tudo sólido, zero blur — celular fraco. */
+#spd-root.spd-tema900-leve { background: rgba(8, 19, 31, 0.92); }
+#spd-root.spd-tema900-leve .spd-janela { background: #10273c; box-shadow: none; }
+#spd-root.spd-tema900-leve .spd-lateral { background: #0b1c2c; }
+#spd-root.spd-tema900-leve .spd-gaveta,
+#spd-root.spd-tema900-leve .spd-card,
+#spd-root.spd-tema900-leve .spd-bloco,
+#spd-root.spd-tema900-leve .spd-dos,
+#spd-root.spd-tema900-leve .spd-job,
+#spd-root.spd-tema900-leve .spd-fato { background: #16314a; box-shadow: none; }
+#spd-root.spd-tema900-leve .spd-btn { background: #2e4f6b; box-shadow: none; }
+#spd-root.spd-tema900-leve .spd-btn.prim,
+#spd-root.spd-tema900-leve .spd-btn.ciano { background: #a9bdc9; }
+#spd-root.spd-tema900-leve .spd-modal > div,
+#spd-root.spd-tema900-leve .spd-toast { background: #16314a; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+#spd-fab.spd-tema900-leve { background: #16314a; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+/* Toque/celular: blur some até das superfícies pequenas. */
+@media (pointer: coarse) {
+    #spd-root.spd-tema900 .spd-modal > div,
+    #spd-root.spd-tema900 .spd-toast,
+    #spd-fab.spd-tema900 { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #spd-root.spd-tema900 *,
+    #spd-fab.spd-tema900 { transition: none !important; animation: none !important; }
+}
+
+/* Arctic Harbor — correções de revisão: semântica, superfícies restantes, mobile */
+#spd-root.spd-tema900 .spd-btn.perigo { color: #ffb4a2; border-color: rgba(255, 180, 162, .55); }
+#spd-root.spd-tema900 .spd-aviso.bom { background: rgba(46, 107, 84, .35); color: #c9ecd9; border-color: rgba(140, 220, 180, .5); }
+#spd-root.spd-tema900 .spd-aviso.ruim { background: rgba(122, 44, 44, .4); color: #ffd2c9; border-color: rgba(255, 160, 140, .55); }
+#spd-root.spd-tema900 .spd-toast.err { border-color: rgba(255, 160, 140, .7); color: #ffd2c9; }
+#spd-root.spd-tema900 .spd-ctx.aviso { background: rgba(122, 96, 30, .45); color: #ffe6a8; }
+#spd-root.spd-tema900 .spd-ctx.ruim { background: rgba(122, 44, 44, .5); color: #ffd2c9; }
+#spd-root.spd-tema900 .spd-pastas, #spd-root.spd-tema900 .spd-pl,
+#spd-root.spd-tema900 .spd-mtabs, #spd-root.spd-tema900 .spd-comp,
+#spd-root.spd-tema900 .spd-user, #spd-root.spd-tema900 .spd-icbtn,
+#spd-root.spd-tema900 .spd-anel div, #spd-root.spd-tema900 .spd-faixa {
+    background: linear-gradient(160deg, rgba(46, 79, 107, .5), rgba(22, 49, 74, .62));
+    border-color: rgba(169, 189, 201, .22);
+    color: #e8eff3;
+}
+#spd-root.spd-tema900 .spd-faixa { background: linear-gradient(90deg, rgba(46, 79, 107, .65), rgba(22, 49, 74, .4)); }
+#spd-root.spd-tema900.spd-tema900-leve .spd-pastas, #spd-root.spd-tema900.spd-tema900-leve .spd-pl,
+#spd-root.spd-tema900.spd-tema900-leve .spd-mtabs, #spd-root.spd-tema900.spd-tema900-leve .spd-comp,
+#spd-root.spd-tema900.spd-tema900-leve .spd-user, #spd-root.spd-tema900.spd-tema900-leve .spd-icbtn,
+#spd-root.spd-tema900.spd-tema900-leve .spd-anel div, #spd-root.spd-tema900.spd-tema900-leve .spd-faixa,
+#spd-root.spd-tema900.spd-tema900-leve .spd-modal > div { background: #16314a; }
+@media (max-width: 760px) {
+    #spd-root.spd-tema900 .spd-janela { border-radius: 0; border: 0; }
+    #spd-root.spd-tema900 .spd-lateral { background: #0d2033; }
+}
+
+/* Revisão completa 1h — defeitos visuais reais (sem redesenhar o aprovado) */
+/* fab legível também sobre chat claro do SillyTavern */
+#spd-fab.spd-tema900 { background: linear-gradient(160deg, rgba(46, 79, 107, .92), rgba(8, 19, 31, .94)); }
+/* chip flutuante fora do root recebe o tema */
+#spd-chip.spd-tema900 { background: #16314a; border: 1px solid rgba(169, 189, 201, .35); color: #e8eff3; }
+#spd-chip.spd-tema900 button { background: #2e4f6b; color: #e8eff3; border-color: rgba(169, 189, 201, .35); }
+/* texto de apoio com contraste AA */
+#spd-root.spd-tema900 { --txt3: #93aebf; }
+/* foco de teclado visível também no desktop */
+#spd-root button:focus-visible, #spd-fab:focus-visible, #spd-root summary:focus-visible,
+#spd-chip button:focus-visible { outline: 2px solid #a9bdc9; outline-offset: -2px; }
+#spd-root .spd-comp:focus-within, #spd-root .spd-busca:focus-within { outline: 2px solid rgba(169, 189, 201, .6); outline-offset: -2px; }
+/* clássico sem blur de tela cheia; leve sólido nas superfícies restantes */
+#spd-root:not(.spd-tema900) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+#spd-root.spd-tema900-leve .spd-in, #spd-root.spd-tema900-leve .spd-ta,
+#spd-root.spd-tema900-leve .spd-sel, #spd-root.spd-tema900-leve .spd-tab.on,
+#spd-root.spd-tema900-leve .spd-nav.on, #spd-root.spd-tema900-leve .spd-chip,
+#spd-root.spd-tema900-leve .spd-tag, #spd-root.spd-tema900-leve .spd-ctx { background: #16314a; box-shadow: none; }
+/* movimento reduzido também no clássico */
+@media (prefers-reduced-motion: reduce) {
+    #spd-root *, #spd-fab, #spd-chip { transition: none !important; animation: none !important; }
+}
+/* faixa tablet: janela cheia sem canto cortado */
+@media (max-width: 899px) {
+    #spd-root.spd-tema900 .spd-janela { border-radius: 0; border: 0; }
+}

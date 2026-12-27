@@ -6,6 +6,16 @@ It is built for people who run long, continuity-heavy RP with a strong model and
 
 > **Beta warning:** back up your chats before testing. Spade is aimed at premium models, has not been tested with presets, and should first be tried on a copied or disposable chat.
 
+## What's new in 9.0.0-beta
+
+- **Living Voice** — one manual "Learn the voice" click reads your Description and activated Library files once and saves a voice profile per character: a concrete portrait, fixed anchor lines, a "never would say" list, and example excerpts classified by situation. After that, everything is local: 1–2 excerpts matching the current scene are placed near the reply, a short voice reminder keeps the tone, and local anti-repetition and drift checks push back when replies go generic or repeat gestures. The voice core stays fixed while attitude and feelings can evolve with the story. Nothing enters the prompt before you learn a voice, and no API call is made per reply.
+- **Secret-proof compaction** — summary, chapter, and ledger text is filtered per character at injection time: a sentence that would reveal a fact the current character does not know stays out of their prompt, without changing the stored summary. If they learn it later, the sentence returns on its own. Preview lists what was held back. Modes: filter (default), warn only, off. Honest limit: a secret still visible in the chat history is still visible to the model, and a distant paraphrase can slip past keyword detection.
+- **Automatic witnesses** — memory extraction is told who actually spoke in a scene vs. who was only mentioned; new facts missing a witness get a ⚠ review badge (add witness / ignore). Mentioned-only characters are never added automatically.
+- **One-click leak test** — Memory → "Secrets and summaries (9.0)" runs a synthetic scenario locally, no API, and checks summary filtering, fact filtering, witnesses, preset mode, voice excerpt choice, repetition detection, and job dedupe.
+- **Preset mode** (off by default, not yet validated with real presets) — trims Spade's rules down to canon/who-knows-what plus agency so a preset can own style, with the token savings shown.
+- **Cheaper jobs** — repeated clicks on an active job reuse it instead of paying again; optional light-model + strong-review mode for simple jobs and memory extraction.
+- **Arctic Harbor look** — new light-glass theme with three modes in Settings: new (light glass), light (solid, no blur, for weak phones), and classic (previous look).
+
 ## What Spade does
 
 - **Memory with “who knows what”** — facts can carry knowledge boundaries, so a character can remember a secret without automatically revealing it to the wrong person.
@@ -422,6 +432,6 @@ docs/images/                   README screenshots
 
 ## Status
 
-Spade 8.30.2 is a beta for testers who understand the limits above. Feedback is most useful when it identifies a concrete continuity failure, a confusing first-run step, unexpected token overhead, or a reproducible installation problem.
+Spade 9.0.0-beta is a beta for testers who understand the limits above. Feedback is most useful when it identifies a concrete continuity failure, a confusing first-run step, unexpected token overhead, or a reproducible installation problem.
 
 No license has been granted yet. The repository is public for beta testing and feedback; reuse or redistribution requires the author's permission.

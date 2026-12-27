@@ -1,5 +1,5 @@
 /*
- * Spade v8.30.2 — memória, interpretação profunda, contexto, compactação e capítulos (SillyTavern).
+ * Spade v9.0.0-beta — memória, interpretação profunda, contexto, compactação e capítulos (SillyTavern).
  * Tudo num arquivo, sem import: o SillyTavern só é lido por SillyTavern.getContext().
  *
  * O que a v8 é (SPEC v8 + adendo A): um prompt SEMPRE na mesma ordem e curto,
@@ -47,7 +47,7 @@
             return SillyTavern.getContext();
         }
         const { eventSource, event_types } = ctx();
-        const VERSAO = '8.30.2';
+        const VERSAO = '9.0.0-beta';
         // 8.28.0 — idioma ('pt' | 'en'). Em 'pt' todo texto sai como na 8.27.1.
         const en828 = () => getConfig().idioma828 === 'en';
         const tr828 = (pt, en) => (en828() ? en : pt);
@@ -84,6 +84,495 @@
             String(s || '')
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '');
+
+        // ============================================================
+        // 9.0.0-beta — núcleo puro (sem DOM, sem API, sem armazenamento).
+        // Testado isoladamente em tests/ extraindo o trecho entre os marcadores.
+        // Nada aqui altera dados guardados: o resumo original continua intacto no
+        // disco; a filtragem acontece só na hora de montar o prompt, por personagem.
+        // ============================================================
+        /*SPADE9-CORE-BEGIN*/
+        const Spade9 = (() => {
+            const semAc = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const normNome = (s) => semAc(s).toLowerCase().replace(/\s+/g, ' ').trim();
+            const ehTodos = (x) => { const s = normNome(x); return s === 'todos' || s === '*' || s === 'everyone' || s === 'everybody' || s === 'all' || s === 'todo mundo'; };
+            const sabeNome = (sabem, nome) => {
+                const n = normNome(nome);
+                if (!n) return (Array.isArray(sabem) ? sabem : []).some(ehTodos);
+                return (Array.isArray(sabem) ? sabem : []).some((x) => {
+                    if (ehTodos(x)) return true;
+                    const m = normNome(x);
+                    // "Mara" casa com "Mara Silva" e vice-versa (primeiro nome igual)
+                    return m === n || m.split(' ')[0] === n || n.split(' ')[0] === m;
+                });
+            };
+            // Segredo = fato que NÃO é de conhecimento geral. Lista vazia também é segredo
+            // (ninguém foi marcado como sabendo; o seguro é não injetar via resumo).
+            const ehSegredo = (fato) => !(Array.isArray(fato && fato.sabem) && fato.sabem.some(ehTodos));
+            const PARADAS = new Set(('a o as os de da do das dos em no na nos nas um uma uns umas e ou que se com por para pra pro como mais mas ao aos sua seu suas seus isso esse essa este esta isto ele ela eles elas eu voce vc nos minha meu tinha tem ter foi ser estar esta nao sim ja ainda tambem muito bem so vai vou me te lhe the is was sem ate quando onde entao ali aqui la dela dele num numa com sem sobre entre depois antes porque quando onde quem qual quais era sao foram sendo tendo havia lhe lhes esse essa isso aquilo the and for with that this from were was are has have had not but all any can her his its one our out she they them then than too very will would there their what when where which while about after before because been being below between both each few more most other some such only own same into over under again further once here there why how an be by do if in into it of on or to up as at').split(' '));
+            const tokensDe = (texto) => semAc(texto).toLowerCase().match(/[a-z0-9]+/g) || [];
+            // Palavras que carregam o conteúdo do fato: >=4 letras fora das paradas,
+            // ou números/códigos (4815, 730, 14) — número sozinho já é pista forte.
+            const _chavesCache900 = new Map();
+            const palavrasChave = (texto) => {
+                const chaveCache = String(texto || '');
+                const hit = _chavesCache900.get(chaveCache);
+                if (hit) return hit;
+                const out = [];
+                for (const t of tokensDe(texto)) {
+                    if (/^\d+$/.test(t)) { if (t.length >= 2) out.push(t); continue; }
+                    if (t.length >= 4 && !PARADAS.has(t)) out.push(t);
+                }
+                const resultado = [...new Set(out)];
+                if (_chavesCache900.size > 800) _chavesCache900.clear();
+                _chavesCache900.set(chaveCache, resultado);
+                return resultado;
+            };
+            const casaToken = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b.slice(0, 5)) && b.startsWith(a.slice(0, 5))));
+            // Segmentação por LINHA: título, item de lista e linha sem ponto final são
+            // preservados. Sem remoção, o texto original volta intacto, byte a byte.
+            const frasesDaLinha = (linha) => (linha.match(/[^.!?…]+[.!?…]+["”'»)]?\s*|[^.!?…]+$/g) || [linha]).map((f) => f.trim()).filter(Boolean);
+            const pontuarTokens = (toks, chaves) => {
+                // casaToken(a,b) equivale a: iguais, ou primeiros 5 caracteres iguais (ambos >=5)
+                const exatos = toks instanceof Set ? toks : new Set(toks);
+                let prefixos = exatos._p5;
+                if (!prefixos) { prefixos = new Set(); for (const t of exatos) if (t.length >= 5) prefixos.add(t.slice(0, 5)); exatos._p5 = prefixos; }
+                let hits = 0, numero = false, fortes = 0;
+                for (const c of chaves) {
+                    if (exatos.has(c) || (c.length >= 5 && prefixos.has(c.slice(0, 5)))) { hits++; if (/^\d+$/.test(c)) numero = true; if (c.length >= 5) fortes++; }
+                }
+                return { score: chaves.length ? hits / chaves.length : 0, hits, total: chaves.length, numero, fortes };
+            };
+            const pontuarFrase = (frase, fato) => pontuarTokens(tokensDe(frase), palavrasChave(fato && fato.texto));
+            const fraseEntrega = (p) => p.hits >= 4 || (p.numero && p.hits >= 3) || (p.hits >= 3 && p.score >= 0.34) || (p.hits >= 2 && p.score >= 0.5) || (p.total <= 3 && p.fortes >= 1);
+            // Filtra um resumo para UMA personagem: frases que entregam fato secreto que
+            // ela não sabe saem do texto injetado. O original guardado não muda.
+            const filtrarResumo = (texto, fatos, personagem) => {
+                const original = String(texto || '');
+                const perigosos = (Array.isArray(fatos) ? fatos : []).filter((f) => f && f.texto && ehSegredo(f) && !sabeNome(f.sabem, personagem))
+                    .map((f) => ({ f, chaves: palavrasChave(f.texto) })).filter((x) => x.chaves.length);
+                const removidas = [];
+                if (!perigosos.length || !original.trim()) return { texto: original, removidas, perigosos: perigosos.length };
+                const indice = new Map();
+                perigosos.forEach((x, i) => {
+                    for (const c of x.chaves) {
+                        for (const k of [c, c.length >= 5 ? c.slice(0, 5) : null]) {
+                            if (!k) continue;
+                            if (!indice.has(k)) indice.set(k, []);
+                            indice.get(k).push(i);
+                        }
+                    }
+                });
+                const linhas = original.split('\n').map((linha) => {
+                    if (!linha.trim()) return linha;
+                    const ficam = [];
+                    for (const frase of frasesDaLinha(linha)) {
+                        const toks = new Set(tokensDe(frase));
+                        const candidatos = new Set();
+                        for (const t of toks) {
+                            for (const k of [t, t.length >= 5 ? t.slice(0, 5) : null]) {
+                                if (k && indice.has(k)) indice.get(k).forEach((i) => candidatos.add(i));
+                            }
+                        }
+                        let pior = null;
+                        for (const i of candidatos) {
+                            const { f, chaves } = perigosos[i];
+                            const p = pontuarTokens(toks, chaves);
+                            if (fraseEntrega(p) && (!pior || p.score > pior.p.score)) pior = { f, p };
+                        }
+                        if (pior) removidas.push({ frase, fato: pior.f.texto, score: Math.round(pior.p.score * 100) / 100, hits: pior.p.hits, total: pior.p.total });
+                        else ficam.push(frase);
+                    }
+                    return ficam.join(' ');
+                });
+                if (!removidas.length) return { texto: original, removidas, perigosos: perigosos.length };
+                return { texto: linhas.filter((l, i) => l.trim() || (linhas[i - 1] || '').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim(), removidas, perigosos: perigosos.length };
+            };
+            // Testemunhas de uma janela de mensagens: quem FALOU estava presente (certo);
+            // quem só foi MENCIONADO pode ou não estar (incerto, nunca entra sozinho).
+            const testemunhas = (msgs, conhecidos) => {
+                const falantes = [], vistos = new Set();
+                for (const m of msgs || []) {
+                    const q = String((m && m.quem) || '').trim();
+                    if (q && !vistos.has(normNome(q))) { vistos.add(normNome(q)); falantes.push(q); }
+                }
+                const texto = ' ' + normNome((msgs || []).map((m) => (m && m.texto) || '').join(' ')) + ' ';
+                const mencionados = (conhecidos || []).filter((n) => {
+                    const nn = normNome(n);
+                    if (!nn || vistos.has(nn)) return false;
+                    return new RegExp('(^|[^a-z0-9])' + nn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(texto);
+                });
+                return { falantes, mencionados: [...new Set(mencionados)] };
+            };
+            // Sugestão de "quem sabe" para um fato, a partir da mensagem que o comprova
+            // (janela de +-2). Só sugere; quem decide é o usuário.
+            const sugerirSabem = (fato, msgs, conhecidos) => {
+                const idx = Number.isInteger(fato && fato.quandoMsgIdx) ? fato.quandoMsgIdx : null;
+                if (idx === null || !Array.isArray(msgs) || !msgs.length) return null;
+                const janela = msgs.filter((m) => Number.isInteger(m.idx) && Math.abs(m.idx - idx) <= 2);
+                if (!janela.length) return null;
+                const t = testemunhas(janela, conhecidos);
+                const atuais = Array.isArray(fato.sabem) ? fato.sabem : [];
+                const faltando = t.falantes.filter((n) => !sabeNome(atuais, n));
+                const incertos = t.mencionados.filter((n) => !sabeNome(atuais, n));
+                if (!faltando.length && !incertos.length) return null;
+                return { sugeridos: [...new Set([...atuais, ...faltando])], faltando, incertos, falantes: t.falantes };
+            };
+            // Modo preset: troca os itens completos pelos curtos e mede a economia.
+            const enxugarRegras = (completos, curtos, ativo) => {
+                const chars = (itens) => (itens || []).reduce((n, [t, x]) => n + String(t).length + String(x).length + 6, 0);
+                const antes = Math.ceil(chars(completos) / 3.5);
+                if (!ativo) return { itens: completos, tokensAntes: antes, tokensDepois: antes, economia: 0 };
+                const depois = Math.ceil(chars(curtos) / 3.5);
+                return { itens: curtos, tokensAntes: antes, tokensDepois: depois, economia: Math.max(0, antes - depois) };
+            };
+            // Heurística honesta de preset: texto de sistema que não é da Spade nem do
+            // cartão costuma ser preset. Só sugere; não prova nada.
+            const detectarPreset = (tokensSistemaAlheio) => {
+                const n = Math.max(0, Math.round(Number(tokensSistemaAlheio) || 0));
+                return { provavel: n >= 1500, forte: n >= 3000, tokens: n };
+            };
+            // Jobs: reaproveitar job ativo igual em vez de enfileirar outro (sem chamada extra).
+            const decidirJob = (ativos, novo) => {
+                const igual = (ativos || []).find((j) => j && (j.estado === 'fila' || j.estado === 'rodando') && j.tipo === novo.tipo && String(j.alvoId || '') === String(novo.alvoId || ''));
+                return igual ? { acao: 'reaproveitar', job: igual } : { acao: 'criar' };
+            };
+            // Revisão forte só quando importa: fato novo secreto ou testemunha em conflito.
+            const precisaRevisaoForte = (novos, personagem) => (novos || []).some((n) => n && (ehSegredo(n) && !sabeNome(n.sabem, personagem) || (n.testemunha900 && (n.testemunha900.faltando || []).length)));
+            // ---------- Voz Viva (9.0.0-beta): núcleo puro ----------
+            // Perfil de voz aprendido dos arquivos da própria pessoa. Nada aqui chama
+            // API nem guarda dado: quem aprende é um job manual; aqui só se valida,
+            // mede, escolhe trecho e monta texto. Núcleo fixo x estado vivo são
+            // camadas separadas: a voz não muda, a atitude pode mudar.
+            const vozHash = (texto) => {
+                let h = 2166136261;
+                const s = String(texto || '');
+                for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+                return (h >>> 0).toString(36) + ':' + s.length;
+            };
+            // Assinatura barata das fontes (id+tamanho+edição): muda = perfil desatualizado.
+            const vozAssinatura = (fontes) => vozHash((fontes || []).map((f) => [f.id || f.titulo || '', f.tamanho || 0, f.editadoEm || 0].join('|')).sort().join('\n'));
+            const vozLimparLinhas = (v, max, chars) => [...new Set((Array.isArray(v) ? v : String(v || '').split('\n'))
+                .filter((x) => typeof x === 'string')
+                .map((x) => x.replace(/\s+/g, ' ').trim().slice(0, chars)).filter(Boolean))].slice(0, max);
+            // Valida/normaliza o JSON que a IA interna devolveu. Inválido = null
+            // (nada é aplicado). Tetos duros: perfil não pode virar outro arquivo gigante.
+            const vozValidarPerfil = (bruto) => {
+                if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return null;
+                const retrato = vozLimparLinhas(bruto.retrato, 14, 240);
+                const ancoras = vozLimparLinhas(bruto.ancoras, 4, 320);
+                if (!retrato.length && !ancoras.length) return null;
+                const cenas = (Array.isArray(bruto.cenas) ? bruto.cenas : []).map((c, i) => ({
+                    id: 'c' + (i + 1),
+                    situacao: (c && typeof c.situacao === 'string' ? c.situacao : '').replace(/\s+/g, ' ').trim().slice(0, 80),
+                    gatilhos: vozLimparLinhas(c && c.gatilhos, 12, 40),
+                    trecho: (c && typeof c.trecho === 'string' ? c.trecho : '').trim().slice(0, 1000),
+                })).filter((c) => c.situacao && c.trecho.length >= 20).slice(0, 16);
+                return {
+                    retrato,
+                    lembrete: (typeof bruto.lembrete === 'string' ? bruto.lembrete : '').replace(/\s+/g, ' ').trim().slice(0, 240),
+                    ancoras,
+                    nunca: vozLimparLinhas(bruto.nunca, 10, 140),
+                    cenas,
+                    explicaSentimento: typeof bruto.explicaSentimento === 'boolean' ? bruto.explicaSentimento : null,
+                    confianca: ['alta', 'media', 'baixa'].includes(bruto.confianca) ? bruto.confianca : 'media',
+                    base: ['cenas', 'descricao', 'misto'].includes(bruto.base) ? bruto.base : 'misto',
+                };
+            };
+            // Falas prováveis dentro de um trecho (aspas ou travessão), para medir ritmo.
+            const vozExtrairFalas = (texto) => {
+                const out = [];
+                for (const m of String(texto || '').matchAll(/["“]([^"”\n]{2,300})["”]|^\s*[—–-]\s+(.{2,300})$/gm)) {
+                    const f = (m[1] || m[2] || '').trim();
+                    if (f) out.push(f);
+                }
+                return out.slice(0, 60);
+            };
+            const vozMetricas = (falas) => {
+                const lista = (falas || []).map((f) => String(f || '').trim()).filter(Boolean);
+                if (!lista.length) return { frasePalavras: 0, exclamacaoPorFala: 0, falas: 0 };
+                let frases = 0, palavras = 0, exclam = 0;
+                for (const f of lista) {
+                    exclam += (f.match(/!/g) || []).length;
+                    for (const s of f.split(/[.!?…]+/)) {
+                        const w = tokensDe(s).length;
+                        if (w) { frases++; palavras += w; }
+                    }
+                }
+                return {
+                    frasePalavras: frases ? Math.round((palavras / frases) * 10) / 10 : 0,
+                    exclamacaoPorFala: Math.round((exclam / lista.length) * 100) / 100,
+                    falas: lista.length,
+                };
+            };
+            // Retrieval local com histerese: trecho só troca quando a situação nova
+            // vence com folga; senão o atual fica (protege cache e estabilidade).
+            const vozEscolherTrechos = (cenas, contexto, atuaisIds, tetoTokens) => {
+                const lista = Array.isArray(cenas) ? cenas : [];
+                const toks = new Set(tokensDe(contexto));
+                const prefixos = new Set();
+                for (const t of toks) if (t.length >= 5) prefixos.add(t.slice(0, 5));
+                const pontuadas = lista.map((c, i) => {
+                    const chaves = palavrasChave([c.situacao].concat(c.gatilhos || []).join(' '));
+                    const hits = chaves.filter((k) => toks.has(k) || (k.length >= 5 && prefixos.has(k.slice(0, 5)))).length;
+                    return { ...c, score: hits, ordem: i };
+                }).sort((a, b) => b.score - a.score || a.ordem - b.ordem);
+                const atuais = (atuaisIds || []).map((id) => pontuadas.find((c) => c.id === id)).filter(Boolean);
+                const melhorAtual = atuais.length ? Math.max(...atuais.map((c) => c.score)) : 0;
+                const melhor = pontuadas.length ? pontuadas[0].score : 0;
+                let escolhidas;
+                if (atuais.length && melhorAtual > 0 && melhor <= melhorAtual * 1.3 + 1) escolhidas = atuais.filter((c) => c.score > 0);
+                else escolhidas = pontuadas.filter((c) => c.score >= 2).slice(0, 2);
+                const teto = Math.max(30, Math.round(Number(tetoTokens) || 450));
+                const dentro = [];
+                let usado = 0;
+                for (const c of escolhidas) {
+                    const custo = Math.ceil(c.trecho.length / 3.5) + 30;
+                    if (dentro.length && usado + custo > teto) continue;
+                    if (!dentro.length && custo > teto) { dentro.push({ ...c, trecho: c.trecho.slice(0, Math.max(120, (teto - 30) * 3.5)) }); usado = teto; continue; }
+                    dentro.push(c); usado += custo;
+                }
+                const ids = dentro.map((c) => c.id);
+                return { ids, trechos: dentro, tokens: usado, trocou: JSON.stringify(ids) !== JSON.stringify(atuaisIds || []) };
+            };
+            // Anti-repetição local: n-gramas de gesto/fala e aberturas repetidas
+            // nas respostas recentes. Conta por mensagem, não por ocorrência.
+            const vozAntiRepeticao = (falas) => {
+                const base = (falas || []).map((f) => String(f || '').trim()).filter(Boolean).slice(-8);
+                const cont = new Map(), aberturas = new Map();
+                for (const f of base) {
+                    const vistos = new Set();
+                    const trechos = [];
+                    for (const m of f.matchAll(/\*([^*\n]{8,400})\*/g)) trechos.push(m[1]);
+                    for (const m of f.matchAll(/["“]([^"”\n]{8,300})["”]/g)) trechos.push(m[1]);
+                    if (!trechos.length) trechos.push(f);
+                    for (const t of trechos) {
+                        const w = tokensDe(t);
+                        for (let i = 0; i + 4 <= w.length; i++) {
+                            const g = w.slice(i, i + 4);
+                            if (g.every((x) => PARADAS.has(x))) continue;
+                            vistos.add(g.join(' '));
+                        }
+                    }
+                    for (const g of vistos) cont.set(g, (cont.get(g) || 0) + 1);
+                    const ini = tokensDe(f.replace(/^\*+/, '')).slice(0, 4).join(' ');
+                    if (ini.split(' ').length >= 3) aberturas.set(ini, (aberturas.get(ini) || 0) + 1);
+                }
+                const frases = [...cont.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([texto, n]) => ({ texto, n }));
+                const ab = [...aberturas.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([texto, n]) => ({ texto, n }));
+                return { frases, aberturas: ab };
+            };
+            // Deriva: sinais simples e honestos da última resposta contra o retrato.
+            // Não prova erro; só rende uma correção curta na próxima instrução.
+            const vozDeriva = (ultima, perfil) => {
+                const sinais = [];
+                const texto = String(ultima || '');
+                if (!texto.trim() || !perfil) return sinais;
+                const norm = ' ' + normNome(texto) + ' ';
+                for (const n of perfil.nunca || []) {
+                    const nn = normNome(n).replace(/^["“]|["”]$/g, '');
+                    if (nn.length >= 8 && norm.includes(nn)) sinais.push({ tipo: 'nunca', detalhe: n });
+                }
+                const m = perfil.metricas || {};
+                const falas = vozExtrairFalas(texto);
+                const med = vozMetricas(falas);
+                if (falas.length && m.frasePalavras > 0 && med.frasePalavras > Math.max(18, m.frasePalavras * 2.2))
+                    sinais.push({ tipo: 'fraseLonga', detalhe: med.frasePalavras + ' vs ' + m.frasePalavras });
+                if (perfil.explicaSentimento === false && /\b(eu me sinto|estou me sentindo|me sinto|i feel like|i am feeling|i'm feeling)\b/i.test(texto))
+                    sinais.push({ tipo: 'explica', detalhe: '' });
+                if (m.falas > 0 && typeof m.exclamacaoPorFala === 'number' && m.exclamacaoPorFala < 0.1 && (texto.match(/!/g) || []).length >= 3)
+                    sinais.push({ tipo: 'exclamacao', detalhe: '' });
+                return sinais.slice(0, 4);
+            };
+            // Agência rotativa: uma orientação por vez, girando com o turno para
+            // não virar a mesma ordem repetida. Sempre subordinada ao retrato.
+            const vozAgencia = (turno, en, nome) => {
+                const quem = nome || (en ? 'the character' : 'a personagem');
+                const ops = en ? [
+                    'If it fits the moment, let them bring up something of their own instead of only reacting.',
+                    'Let subtext do the work once: what they do not say can matter more than an explanation.',
+                    'They may disagree, refuse or change the subject when that is true to them; agreement is not the default.',
+                    'A silence, a practical action or a short line in their manner can be the whole reply when that fits.',
+                    'Let their own life show briefly (a commitment, a mood, a plan) without forcing a coincidence.',
+                    'Vary how the reply opens and closes; do not use the same gesture or closing beat as recent replies.',
+                ] : [
+                    'Se couber no momento, deixe ' + quem + ' puxar algo próprio em vez de só reagir.',
+                    'Deixe o subtexto trabalhar uma vez: o que ' + quem + ' não diz pode importar mais que uma explicação.',
+                    '' + quem + ' pode discordar, recusar ou mudar de assunto quando isso for verdade; concordar não é o padrão.',
+                    'Um silêncio, uma ação prática ou uma fala curta no jeito de ' + quem + ' pode ser a resposta inteira, quando couber.',
+                    'Deixe a vida própria de ' + quem + ' aparecer de leve (um compromisso, um humor, um plano), sem forçar coincidência.',
+                    'Varie como a resposta abre e fecha; não use o mesmo gesto nem o mesmo fecho das respostas recentes.',
+                ];
+                const i = Math.abs(Math.round(Number(turno) || 0)) % ops.length;
+                return ops[i];
+            };
+            // Parte FIXA (topo, estável p/ cache): retrato + âncoras + nunca.
+            // Com preset ligado, enxuga para lembrete + âncoras + nunca curto.
+            const vozMontarFixo = (perfil, nome, en, preset) => {
+                if (!perfil) return '';
+                const cab = en ? '## CHARACTER VOICE\n' : '## VOZ DA PERSONAGEM\n';
+                const intro = en
+                    ? 'This is how ' + nome + ' sounds — learned from their own files. It is a fixed core: feelings and attitude may evolve with the story, but the voice does not drift into a generic one. Examples illustrate manner, not current facts, and are not lines to copy.\n'
+                    : 'É assim que ' + nome + ' soa — aprendido dos arquivos da personagem. É um núcleo fixo: sentimentos e atitude podem evoluir com a história, mas a voz não escorrega para uma voz genérica. Exemplos ilustram o jeito, não fatos atuais, e não são falas para copiar.\n';
+                const partes = [];
+                // teto do retrato injetado (~600 tokens): perfil gigante não come o histórico
+                const retratoCap = [];
+                let charsRetrato = 0;
+                for (const l of perfil.retrato || []) {
+                    if (charsRetrato + l.length > 2200 && retratoCap.length) break;
+                    retratoCap.push(l); charsRetrato += l.length;
+                }
+                if (preset) {
+                    if (perfil.lembrete) partes.push('- ' + perfil.lembrete);
+                    else if (retratoCap.length) partes.push(retratoCap.slice(0, 3).map((l) => '- ' + l).join('\n'));
+                } else if (retratoCap.length) {
+                    partes.push(retratoCap.map((l) => '- ' + l).join('\n'));
+                } else if (perfil.lembrete) partes.push('- ' + perfil.lembrete);
+                const ancoras = (perfil.ancoras || []).slice(0, preset ? 2 : 4);
+                if (ancoras.length) partes.push((en ? '### Anchor lines (their manner)\n' : '### Falas-âncora (o jeito da personagem)\n') + ancoras.map((a) => '- “' + a + '”').join('\n'));
+                const nunca = (perfil.nunca || []).slice(0, preset ? 5 : 10);
+                if (nunca.length) partes.push((en ? '### Never in their voice\n' : '### Nunca na voz da personagem\n') + nunca.map((a) => '- ' + a).join('\n'));
+                return partes.length ? cab + intro + partes.join('\n') : '';
+            };
+            // Parte DINÂMICA (fim do prompt): trecho da situação + lembrete curto +
+            // anti-repetição + correção de deriva + estado vivo + agência.
+            const vozMontarDinamico = (o) => {
+                const { perfil, nome, en, trechos, anti, deriva, estado, agencia, semLembrete } = o || {};
+                if (!perfil) return '';
+                const partes = [];
+                if ((trechos || []).length)
+                    partes.push((en ? '### Their voice in a moment like this (reference excerpt)\n' : '### A voz da personagem num momento parecido (trecho de referência)\n') +
+                        trechos.map((t) => '[' + t.situacao + ']\n' + t.trecho).join('\n\n'));
+                if (perfil.lembrete && !semLembrete) partes.push((en ? 'Voice reminder: ' : 'Lembrete de voz: ') + perfil.lembrete);
+                const reps = [].concat((anti && anti.frases) || [], (anti && anti.aberturas) || []).slice(0, 5);
+                if (reps.length) partes.push((en
+                    ? 'Recently repeated (vary it this time, unless it is a true catchphrase of theirs): '
+                    : 'Repetido nas respostas recentes (varie desta vez, salvo se for bordão verdadeiro da personagem): ') +
+                    reps.map((r) => '“' + r.texto + '” ×' + r.n).join('; ') + '.');
+                if ((deriva || []).length) {
+                    const mapa = en ? {
+                        nunca: (d) => 'the last reply used something outside their voice (“' + d + '”)',
+                        fraseLonga: () => 'the last reply spoke in much longer sentences than theirs',
+                        explica: () => 'the last reply explained feelings they would show, not explain',
+                        exclamacao: () => 'the last reply was far more exclamatory than they are',
+                    } : {
+                        nunca: (d) => 'a última resposta usou algo fora da voz da personagem (“' + d + '”)',
+                        fraseLonga: () => 'a última resposta falou em frases bem mais longas que as da personagem',
+                        explica: () => 'a última resposta explicou sentimento que a personagem mostraria, não explicaria',
+                        exclamacao: () => 'a última resposta foi bem mais exclamativa do que a personagem é',
+                    };
+                    partes.push((en ? 'Course correction: ' : 'Correção de rumo: ') +
+                        deriva.map((s) => (mapa[s.tipo] || mapa.explica)(s.detalhe)).join('; ') +
+                        (en ? '. Come back to their manner without announcing it.' : '. Volte ao jeito da personagem sem anunciar isso.'));
+                }
+                if (estado) partes.push((en ? 'Living state (may evolve; the voice above does not): ' : 'Estado vivo (pode evoluir; a voz acima não): ') + estado);
+                if (agencia) partes.push(agencia);
+                return partes.length ? (en ? '## VOICE IN THIS SCENE\n' : '## VOZ NESTA CENA\n') + partes.join('\n') : '';
+            };
+            // Pedido do job manual "Aprender a voz": lê tudo uma vez e devolve JSON.
+            const vozPedidoAprender = ({ nome, descricao, fontes, en }) => {
+                const sistema = en
+                    ? 'You learn how a roleplay character SOUNDS from their own files, so another AI can keep that voice for a whole long RP. Answer ONLY with valid JSON, no text outside it. Write in English.'
+                    : 'Você aprende como uma personagem de RP SOA a partir dos arquivos dela, para outra IA manter essa voz num RP longo inteiro. Responda SOMENTE com JSON válido, sem texto fora dele. Escreva em português do Brasil.';
+                const corpo = (fontes || []).map((f) => '### ' + (en ? 'FILE: ' : 'ARQUIVO: ') + f.titulo + ' (' + (f.tipo || '') + ')\n' + f.texto).join('\n\n');
+                const instrucao = en ? [
+                    'Character: ' + nome,
+                    '## DESCRIPTION (may be only adjectives; dialogue scenes, when present, weigh more)\n' + (descricao || '(empty)'),
+                    '## FILES (dialogue scenes, style, lore — read them all)\n' + (corpo || '(none)'),
+                    '## WHAT TO PRODUCE (JSON)',
+                    '"retrato": 6 to 12 short lines of CONCRETE, CHECKABLE behavior, not loose adjectives. Cover what the material supports: how much they talk; sentence length and rhythm; how direct they are; how they tease/provoke; how they show care, anger, embarrassment and desire; their humor; forms of address/nicknames; how much of their head the reader sees; how they end a scene; what they do instead of explaining feelings. Only what the material shows — do not invent. If only adjectives exist, infer cautiously and say so in one line.',
+                    '"lembrete": ONE short line (max 25 words) that alone brings the voice back.',
+                    '"ancoras": 2 to 4 of their most characteristic lines or micro-exchanges, copied or closely trimmed from the material (never invented).',
+                    '"nunca": up to 8 things they would never say or do in voice (phrases, attitudes, explanations) — the generic-AI moves this character does not make.',
+                    '"cenas": up to 10 excerpts from the files, each with "situacao" (a short situation label YOU derive from the material, e.g. angry at work, teasing, tired late at night — not a fixed list), "gatilhos" (6-12 words likely to appear in a similar live scene), and "trecho" (a verbatim excerpt, max ~120 words, showing their voice in that situation). If there are no scenes, return [].',
+                    '"explicaSentimento": true only if they characteristically explain their own feelings out loud; otherwise false.',
+                    '"confianca": "alta"|"media"|"baixa" and "base": "cenas"|"descricao"|"misto", honestly.',
+                    'Feelings toward the user may evolve over an RP; do NOT freeze a relationship stage into the voice. Capture HOW they sound, not how they feel today.',
+                    'JSON format: {"retrato":["…"],"lembrete":"…","ancoras":["…"],"nunca":["…"],"cenas":[{"situacao":"…","gatilhos":["…"],"trecho":"…"}],"explicaSentimento":false,"confianca":"media","base":"misto"}',
+                ] : [
+                    'Personagem: ' + nome,
+                    '## DESCRIÇÃO (pode ser só adjetivos; cenas de diálogo, quando existem, pesam mais)\n' + (descricao || '(vazia)'),
+                    '## ARQUIVOS (cenas de diálogo, estilo, lore — leia todos)\n' + (corpo || '(nenhum)'),
+                    '## O QUE PRODUZIR (JSON)',
+                    '"retrato": 6 a 12 linhas curtas de comportamento CONCRETO e VERIFICÁVEL, não adjetivos soltos. Cubra o que o material sustenta: quanto a personagem fala; tamanho e ritmo de frase; quão direta é; como provoca; como demonstra cuidado, raiva e vergonha (e desejo, só se o material mostrar personagem adulta); o humor da personagem; formas de tratamento/apelidos; quanto da cabeça da personagem o leitor vê; como encerra cena; o que a personagem faz em vez de explicar sentimento. Não presuma gênero nem idade além do que o material mostra. Só o que o material mostra — não invente. Se só houver adjetivos, infira com cautela e diga isso numa linha.',
+                    '"lembrete": UMA linha curta (máx. 25 palavras) que sozinha traz a voz de volta.',
+                    '"ancoras": 2 a 4 falas ou micro-trocas mais características da personagem, copiadas ou aparadas de perto do material (nunca inventadas).',
+                    '"nunca": até 8 coisas que a personagem nunca diria/faria na própria voz (frases, atitudes, explicações) — os movimentos de IA genérica que esta personagem não faz.',
+                    '"cenas": até 10 trechos dos arquivos, cada um com "situacao" (rótulo curto de situação que VOCÊ deriva do material, ex.: brava no trabalho, provocando, cansada de madrugada — não é lista fixa), "gatilhos" (6-12 palavras prováveis numa cena viva parecida) e "trecho" (trecho literal, máx. ~120 palavras, mostrando a voz da personagem naquela situação). Se não houver cenas, devolva [].',
+                    '"explicaSentimento": true só se a personagem caracteristicamente explica os próprios sentimentos em voz alta; senão false.',
+                    '"confianca": "alta"|"media"|"baixa" e "base": "cenas"|"descricao"|"misto", com honestidade.',
+                    'Sentimentos pelo usuário podem evoluir no RP; NÃO congele uma fase da relação dentro da voz. Capture COMO a personagem soa, não como ela se sente hoje.',
+                    'Formato do JSON: {"retrato":["…"],"lembrete":"…","ancoras":["…"],"nunca":["…"],"cenas":[{"situacao":"…","gatilhos":["…"],"trecho":"…"}],"explicaSentimento":false,"confianca":"media","base":"misto"}',
+                ];
+                return [{ role: 'system', content: sistema }, { role: 'user', content: instrucao.join('\n\n') }];
+            };
+            // Revisão 1h: perfil aprendido não pode furar o quem-sabe-o-quê. Linha de
+            // retrato/âncora/"nunca"/lembrete ou trecho de cena que entrega fato secreto
+            // que a personagem atual não sabe fica fora da injeção (perfil guardado intacto).
+            const vozFiltrarSegredos = (perfil, fatos, personagem) => {
+                if (!perfil) return { perfil, removidos: 0 };
+                const perigosos = (Array.isArray(fatos) ? fatos : [])
+                    .filter((f) => f && f.texto && ehSegredo(f) && !sabeNome(f.sabem, personagem))
+                    .map((f) => palavrasChave(f.texto)).filter((c) => c.length);
+                if (!perigosos.length) return { perfil, removidos: 0 };
+                // índice por palavra/prefixo: só pontua fato que compartilha palavra com a linha
+                const indice = new Map();
+                perigosos.forEach((chaves, i) => {
+                    for (const c of chaves) {
+                        for (const k of [c, c.length >= 5 ? c.slice(0, 5) : null]) {
+                            if (!k) continue;
+                            if (!indice.has(k)) indice.set(k, []);
+                            indice.get(k).push(i);
+                        }
+                    }
+                });
+                let removidos = 0;
+                const linhaOk = (l) => {
+                    for (const frase of frasesDaLinha(String(l || ''))) {
+                        const toks = new Set(tokensDe(frase));
+                        const candidatos = new Set();
+                        for (const t of toks) {
+                            for (const k of [t, t.length >= 5 ? t.slice(0, 5) : null]) {
+                                if (k && indice.has(k)) indice.get(k).forEach((i) => candidatos.add(i));
+                            }
+                        }
+                        for (const i of candidatos) {
+                            if (fraseEntrega(pontuarTokens(toks, perigosos[i]))) { removidos++; return false; }
+                        }
+                    }
+                    return true;
+                };
+                const copia = {
+                    ...perfil,
+                    retrato: (perfil.retrato || []).filter(linhaOk),
+                    ancoras: (perfil.ancoras || []).filter(linhaOk),
+                    nunca: (perfil.nunca || []).filter(linhaOk),
+                    lembrete: perfil.lembrete && linhaOk(perfil.lembrete) ? perfil.lembrete : '',
+                    cenas: (perfil.cenas || []).filter((c) => linhaOk(c.situacao) && linhaOk(c.trecho)),
+                };
+                return { perfil: copia, removidos };
+            };
+            // Revisão 1h: base/confiança NÃO são auto-declaradas pela IA; derivam do
+            // material realmente lido. Só Descrição nunca vira "cenas/confiança alta".
+            const vozConfiancaReal = (perfil, nFontes, charsFontes, temDescricao) => {
+                const base = nFontes > 0 ? (temDescricao ? 'misto' : 'cenas') : 'descricao';
+                let confianca = perfil && perfil.confianca ? perfil.confianca : 'media';
+                const teto = !nFontes || charsFontes < 2000 ? 'media' : 'alta';
+                const ordem = { baixa: 0, media: 1, alta: 2 };
+                if (ordem[confianca] > ordem[teto]) confianca = teto;
+                if (!perfil || (perfil.retrato || []).length < 4) confianca = 'baixa';
+                return { base, confianca };
+            };
+            // Revisão 1h: modelo fraco devolvendo perfil vazio/lixo não é aplicado.
+            const vozPerfilSubstancial = (perfil) => {
+                if (!perfil) return false;
+                const linhas = (perfil.retrato || []).filter((l) => String(l).trim().length >= 15).length;
+                const ancoras = (perfil.ancoras || []).filter((l) => String(l).trim().length >= 8).length;
+                return linhas >= 3 || (linhas >= 2 && ancoras >= 2) || ancoras >= 3;
+            };
+            return { normNome, sabeNome, ehSegredo, palavrasChave, pontuarFrase, filtrarResumo, testemunhas, sugerirSabem, enxugarRegras, detectarPreset, decidirJob, precisaRevisaoForte, vozHash, vozAssinatura, vozValidarPerfil, vozExtrairFalas, vozMetricas, vozEscolherTrechos, vozAntiRepeticao, vozDeriva, vozAgencia, vozMontarFixo, vozMontarDinamico, vozPedidoAprender, vozFiltrarSegredos, vozConfiancaReal, vozPerfilSubstancial };
+        })();
+        /*SPADE9-CORE-END*/
 
         function resolveCharacterName() {
             const c = ctx();
@@ -233,7 +722,25 @@
             ritmoModelo827: 'padrao', // 8.27.1: 'padrao' (nenhuma instrução; prompt idêntico ao da 8.27.0) | 'freio' (modelos que pulam cenas, ex.: Gemini) | 'direto' (modelos mais prolixos, ex.: Claude)
             idioma828: 'pt', // 8.28.0: 'pt' | 'en' (instalação nova segue o navegador; ver getConfig)
             modoConsequencias826: 'prompt', // 8.26.0: 'desligado' | 'prompt' | 'manual'. Instalação existente migra para 'desligado' (ver getConfig)
-            espacoMaxTokensResposta: 8000, // 8.9.2: máx. de tokens da RESPOSTA da IA do Espaço (geração; era 1500 fixo no código). Não confundir com limiteEspaco (contexto).
+            espacoMaxTokensResposta: 8000,
+            // 9.0.0-beta — tudo aditivo e desligável; nada aqui apaga/renomeia dado guardado.
+            segredoResumo900: 'filtrar', // 'filtrar' (segredo fora do resumo injetado) | 'avisar' (só avisa) | 'desligado'
+            testemunha900: true, // sugerir "quem sabe" pelas testemunhas da cena (revisável, nunca automático)
+            presetModo900: 'desligado', // 'desligado' | 'manual' (regras curtas sempre) | 'auto' (só se detectar preset forte)
+            jobsEconomia900: 'agrupar', // 'desligado' | 'agrupar' (não duplicar job ativo) | 'leve-revisao' (modelo leve + revisão forte do crítico)
+            modeloLeve900: '', // vazio = usa o modelo das análises; só entra em jobs simples / extração com revisão
+            // 9.0.0-beta — Voz Viva: camadas ligadas por padrão, mas INERTES até a pessoa
+            // apertar "Aprender a voz" (job manual). Sem perfil aprendido, nada entra no
+            // prompt e nenhuma chamada de API acontece.
+            vozViva900: true, // chave geral da Voz Viva
+            vozRetrato900: true, // retrato + âncoras (parte fixa)
+            vozTrechos900: true, // trecho de cena por situação (parte dinâmica)
+            vozAntiRep900: true, // anti-repetição local
+            vozDeriva900: true, // detector de deriva local
+            vozAgencia900: true, // agência rotativa + estado vivo (revisão 1h: desligável)
+            vozTrechosTokens900: 450, // teto de tokens dos trechos dinâmicos por fala
+            visual900: 'novo', // 9.0.0-beta visual Arctic Harbor: 'novo' (vidro leve) | 'leve' (sólido, sem blur) | 'classico' (visual anterior)
+            // 8.9.2: máx. de tokens da RESPOSTA da IA do Espaço (geração; era 1500 fixo no código). Não confundir com limiteEspaco (contexto).
         };
         const CFG_REMOVIDOS = [
             'modeloEmbed',
@@ -282,7 +789,10 @@
             } catch (_) {
                 cfg = {};
             }
-            const tinhaConfigSalva = !!(cfg && typeof cfg === 'object' && Object.keys(cfg).length);
+            // revisão 1h: JSON válido mas não-objeto (null, "abc", 42) derrubava a
+            // extensão inteira via en828→getConfig; config corrompida volta ao padrão.
+            if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) cfg = {};
+            const tinhaConfigSalva = !!Object.keys(cfg).length;
             if (!cfg.modelo && cfg.modeloEscritor) cfg.modelo = cfg.modeloEscritor; // 15.3: modeloEscritor → modelo
             if (cfg.estiloModo === 'leve' || cfg.estiloModo === 'forte') cfg.estiloModo = 'exemplos'; // 8.9.0
             // 8.26.0: instalação existente (já tem configuração salva, sem a chave nova) NÃO muda de prompt ao atualizar.
@@ -293,6 +803,14 @@
             // 8.28.0: configuração já salva sem a chave = 'pt'; instalação nova = idioma do navegador (não-português = inglês)
             if (cfg && typeof cfg === 'object' && !('idioma828' in cfg)) cfg.idioma828 = tinhaConfigSalva || /^pt/i.test(globalThis.navigator?.language || 'pt') ? 'pt' : 'en';
             if (!('nomeDasFichas' in cfg) && cfg.idioma828 === 'en') cfg.nomeDasFichas = 'Sheets';
+            for (const k of ['vozViva900', 'vozRetrato900', 'vozTrechos900', 'vozAntiRep900', 'vozDeriva900', 'vozAgencia900', 'testemunha900'])
+                if (k in cfg) cfg[k] = cfg[k] === true || cfg[k] === 'true' || cfg[k] === 1;
+            if ('visual900' in cfg && !['novo', 'leve', 'classico'].includes(cfg.visual900)) cfg.visual900 = 'novo';
+            // revisão 1h: enum corrompido não pode vazar segredo nem ligar modo errado
+            if ('segredoResumo900' in cfg && !['filtrar', 'avisar', 'desligado'].includes(cfg.segredoResumo900)) cfg.segredoResumo900 = 'filtrar';
+            if ('presetModo900' in cfg && !['desligado', 'manual', 'auto'].includes(cfg.presetModo900)) cfg.presetModo900 = 'desligado';
+            if ('jobsEconomia900' in cfg && !['desligado', 'agrupar', 'leve-revisao'].includes(cfg.jobsEconomia900)) cfg.jobsEconomia900 = 'agrupar';
+            if ('vozTrechosTokens900' in cfg) cfg.vozTrechosTokens900 = Math.min(1200, Math.max(100, Math.round(Number(cfg.vozTrechosTokens900)) || 450));
             if (cfg.espacoOrganiza === 'avisar') cfg.espacoOrganiza = 'perguntar'; // evita que conversa administrativa vire cânone sem revisão
             return Object.assign({}, CFG_PADRAO, cfg);
         }
@@ -371,29 +889,32 @@
         // seção 17). O navegador continua sendo o cache rápido; o disco é o que sobrevive a trocar de navegador/endereço,
         // limpar dados do site ou atualizar. Nunca apaga nada de um lado porque o outro está vazio.
         async function estadoGet(campo, padrao) {
-            const chave = personagemAtual() + ':' + campo;
+            const pers = personagemAtual();
+            const chave = pers + ':' + campo;
             let r = await idbGet('estado', chave);
             if (ESPELHO_RE.test(campo) && espelhoAtivo()) {
-                const k = personagemAtual() + '|' + campo;
-                if (!Espelho.sincronizados.has(k)) Espelho.sincronizados.set(k, espelhoSincronizar(campo, r));
+                const k = pers + '|' + campo;
+                if (!Espelho.sincronizados.has(k)) Espelho.sincronizados.set(k, espelhoSincronizar(campo, r, pers));
                 await Espelho.sincronizados.get(k);
                 r = await idbGet('estado', chave);
             }
             return r ? r.valor : padrao;
         }
         async function estadoSet(campo, valor) {
+            const pers = personagemAtual();
             const salvoEm = Date.now();
-            await idbPut('estado', { chave: personagemAtual() + ':' + campo, valor, salvoEm });
+            await idbPut('estado', { chave: pers + ':' + campo, valor, salvoEm });
             if (ESPELHO_RE.test(campo)) {
-                try { await espelhoEscrever(campo, valor, false, salvoEm); }
+                try { await espelhoEscrever(campo, valor, false, salvoEm, pers); }
                 catch (e) { Espelho.erro = tr828('Não consegui espelhar o histórico no disco: ', "Couldn’t mirror the history to disk: ") + e.message; avisarUI(); }
             }
             return valor;
         }
         async function estadoDel(campo) {
-            await idbDel('estado', personagemAtual() + ':' + campo);
+            const pers = personagemAtual();
+            await idbDel('estado', pers + ':' + campo);
             if (ESPELHO_RE.test(campo)) {
-                try { await espelhoEscrever(campo, null, true, Date.now()); }
+                try { await espelhoEscrever(campo, null, true, Date.now(), pers); }
                 catch (e) { Espelho.erro = tr828('Não consegui espelhar a exclusão no disco: ', "Couldn’t mirror the deletion to disk: ") + e.message; avisarUI(); }
             }
         }
@@ -453,6 +974,7 @@
         async function checarPlugin() {
             try {
                 const d = await chamarFs('/saude', null, 'GET');
+                if (Plug.ok !== true) { try { Voz.carregada = false; } catch (_) {} try { Espelho.sincronizados.clear(); } catch (_) {} }
                 Plug.ok = true;
                 Plug.versao = d.versao;
                 Plug.migracao = d.migracao || null;
@@ -755,6 +1277,7 @@
             sincronizarSoon();
         }
         const tiposTodos = () => TIPOS_BASE.filter((t) => t.id !== 'dossie').concat(Bib.indice ? Bib.indice.tipos : []); // dossiê não aparece nos seletores comuns
+        const tituloExibicao900 = (t) => (en828() ? String(t || '').replace(/^\s*Sem título(\(\d+\))?\s*$/i, 'Untitled$1').replace(/^\s*sem nome\s*$/i, 'untitled') : t);
         const tipoRotulo = (t) => (en828() && t.base ? ({ tom: 'tone', regra: 'rule', documento: 'document', dossie: 'profile' }[t.id] || t.nome) : t.nome);
         const tipoInfo = (id) => TIPOS_BASE.concat(Bib.indice ? Bib.indice.tipos : []).find((t) => t.id === id) || TIPOS_BASE[3];
         const pastaInfo = (id) => (Bib.indice ? Bib.indice.pastas : []).find((p) => p.id === id);
@@ -950,9 +1473,9 @@
         // Tags de forma (tom, falas, lore, regra…) ficam sem gatilho: não são "tipo de cena".
         const SEMENTES_GATILHOS = {
             intimidade: ['beijo', 'beijar', 'abraço', 'abraçar', 'cama', 'quarto', 'pele', 'toque', 'tocar', 'carícia', 'acariciar', 'sussurrar', 'ofegante', 'desejo', 'nua', 'despir', 'lençol', 'arrepio', 'colo', 'corpo', 'excitação'],
-            medo: ['medo', 'pavor', 'assustar', 'susto', 'tremer', 'trovão', 'tempestade', 'escuro', 'pânico', 'apavorada', 'pesadelo', 'gritar'],
-            briga: ['briga', 'brigar', 'discussão', 'discutir', 'raiva', 'gritar', 'irritada', 'furiosa', 'bravo', 'berrar', 'xingar'],
-            ciúme: ['ciúme', 'ciumenta', 'ciumento', 'traição', 'trair', 'desconfiar', 'possessiva'],
+            medo: ['medo', 'pavor', 'assustar', 'susto', 'tremer', 'trovão', 'tempestade', 'escuro', 'pânico', 'apavorada', 'apavorado', 'pesadelo', 'gritar'],
+            briga: ['briga', 'brigar', 'discussão', 'discutir', 'raiva', 'gritar', 'irritada', 'irritado', 'furiosa', 'furioso', 'bravo', 'brava', 'berrar', 'xingar'],
+            ciúme: ['ciúme', 'ciumenta', 'ciumento', 'traição', 'trair', 'desconfiar', 'possessiva', 'possessivo'],
             tristeza: ['chorar', 'choro', 'lágrima', 'triste', 'saudade', 'solidão', 'luto', 'soluçar'],
             família: ['mãe', 'pai', 'irmão', 'irmã', 'avó', 'avô', 'família', 'tio', 'tia', 'filho', 'filha'],
         };
@@ -1598,7 +2121,45 @@
             const v = getConfig().ritmoModelo827;
             return v === 'freio' || v === 'direto' ? v : 'padrao';
         }
-        const blocoRegras = () => {
+        // 9.0.0-beta — modo preset: regras curtas (só o que preset nenhum cobre: quem sabe o quê + agência).
+        const REGRAS_CURTAS900 = () => [
+            [tr828('Cânone e conhecimento', "Canon and knowledge"), tr828('Preserve fatos e o que cada pessoa sabe; notas do autor não são conhecimento da personagem. Quem não estava presente e não foi contado não sabe.', "Preserve facts and what each person knows; author notes are not the character’s knowledge. Whoever was not there and was not told does not know.")],
+            [tr828('Agência', "Agency"), tr828('A personagem e o mundo têm vida própria; não force encontros com o usuário nem decida falas, ações ou sensações do personagem dele.', "The character and the world have a life of their own; do not force encounters with the user or decide their character’s lines, actions or sensations.")],
+        ];
+        // Estimativa do texto de sistema que NÃO é da Spade (preset/cartão), pelo último prompt observado.
+        function sistemaAlheio900() {
+            try {
+                const msgs = Diag.ultimoPrompt;
+                if (!msgs || Diag.promptChat814 !== q813RelChave()) return 0;
+                const sistema = msgs.filter((m) => m.role === 'system').reduce((n, m) => n + estimarTokens(m.content), 0);
+                const spade = _mp900.total || 0;
+                if (!spade) return 0; // sem referência da Spade, não chuta (auto não liga)
+                return Math.max(0, sistema - spade);
+            } catch (_) { return 0; }
+        }
+        // Total de tokens da Spade no último montarPrompt (sem expiração: entre turnos
+        // passam minutos, e expirar fazia a própria Spade contar como "preset").
+        let _mp900 = { total: 0 };
+        const _presetAuto900 = { chat: null, ativo: false };
+        function presetAtivo900() {
+            const modo = getConfig().presetModo900;
+            if (modo === 'manual') return true;
+            if (modo !== 'auto') { _presetAuto900.ativo = false; return false; }
+            // Revisão 1h: histerese — liga em >=3000, só desliga abaixo de 2200,
+            // para world info oscilando não ligar/desligar o enxugamento a cada turno.
+            const chave = q813RelChave();
+            if (_presetAuto900.chat !== chave) { _presetAuto900.chat = chave; _presetAuto900.ativo = false; }
+            const n = sistemaAlheio900();
+            if (!_presetAuto900.ativo && n >= 3000) _presetAuto900.ativo = true;
+            else if (_presetAuto900.ativo && n > 0 && n < 2200) _presetAuto900.ativo = false;
+            return _presetAuto900.ativo;
+        }
+        const blocoRegras = (forcarPreset) => {
+            if (forcarPreset === undefined ? presetAtivo900() : forcarPreset) {
+                const r = Spade9.enxugarRegras(regrasItens(), REGRAS_CURTAS900(), true);
+                const autorP = String(getConfig().regrasPersonalizadas || '').trim();
+                return tr828('## REGRAS\n','## RULES\n') + r.itens.map(([t, x]) => formatarItem(t, x)).join('\n') + (autorP ? tr828('\n\n## ORIENTAÇÕES ADICIONAIS DO AUTOR\n','\n\n## ADDITIONAL AUTHOR GUIDANCE\n') + autorP.slice(0, 6000) : '');
+            }
             const itens = regrasItens().slice();
             if(getConfig().interpretacao==='qualidade' && getConfig().qualidadeIdentidade817!==false) itens.push([tr828('Identidade e evolução', 'Identity and growth'), tr828('Os arquivos aprovados definem identidade, voz, limites, exceções e motivações; o RP define acontecimentos e vínculos atuais. Comportamentos recentes não redefinem a personalidade por repetição. Preserve mudanças sustentadas pela história, sem generalizar um gesto ou uma cena para todos os encontros. Iniciativa é possibilidade, não obrigação de aproximar, intensificar ou recuar. Um detalhe cotidiano só entra quando tem função na cena.', 'The approved files define identity, voice, limits, exceptions and motivations; the RP defines current events and bonds. Recent behavior does not redefine personality through repetition. Preserve changes sustained by the story, without generalizing one gesture or scene to every encounter. Initiative is a possibility, not an obligation to approach, intensify or retreat. An everyday detail only appears when it serves the scene.')]);
             if(getConfig().interpretacao==='qualidade'&&getConfig().qualidadeIdentidade817!==false&&getConfig().qualidadeProfunda818!==false)itens.push([tr828('Fundamento da reação', 'Basis of the reaction'), tr828('Use evidência original para compreender motivações, exceções e voz; use fatos da cena para circunstâncias e vínculos. Um comportamento anterior é evidência contextual, não obrigação de repeti-lo. Distinguir sentimento, reconhecimento e expressão não exige narrar essas camadas. Responda diretamente na voz da personagem: uma fala banal, uma ação prática ou uma pausa podem bastar. Não explique o subtexto, não force frase de efeito nem acrescente encerramento artificial.', 'Use original evidence to understand motivations, exceptions and voice; use scene facts for circumstances and bonds. A past behavior is contextual evidence, not an obligation to repeat it. Telling apart feeling, recognition and expression does not require narrating those layers. Answer directly in the character’s voice: a plain line, a practical action or a pause may be enough. Do not explain the subtext, do not force a punchline or add an artificial ending.')]);
@@ -3438,6 +3999,7 @@
                 exemplos = r.exemplos;
                 diag = r.diag;
             } else exemplos = escolherExemplos(3);
+            if (opts.maxExemplos900) exemplos = exemplos.slice(0, opts.maxExemplos900);
             const partes = [];
             if (exemplos.length)
                 partes.push(
@@ -5175,7 +5737,247 @@
         }
         globalThis.__SPADE_DOSSIE = { q813Ranking, q813DossieSelecionar, q813Condicao, q813EscolherEstilo, q813ValidarAux, q813DiagnosticoSaida, dividirDossie, dosCadeiaNumerada, dosTrechos, dosIndexar, dosSelecionar, dosHash, dosNormalizar, dosTextoInteiro, dosTextoNucleo, dosTextoTrechos };
 
-        const TITULOS_EN = { 'QUEM ELA É': 'WHO THEY ARE', 'REGRAS': 'RULES', 'PERFIL COMPLETO': 'FULL PROFILE', 'PERFIL DA PERSONAGEM': 'CHARACTER PROFILE', 'NOTAS': 'NOTES', 'CAPÍTULOS ANTERIORES': 'PREVIOUS CHAPTERS', 'CAPÍTULO NOVO': 'NEW CHAPTER', 'CONTEXTO RESUMIDO': 'SUMMARIZED CONTEXT', 'CONSEQUÊNCIAS EM ANDAMENTO': 'ONGOING CONSEQUENCES', 'MEMÓRIA': 'MEMORY', 'NOTAS DO AUTOR': 'AUTHOR NOTES', 'NOTAS DA CENA': 'SCENE NOTES', 'TRECHOS DO PERFIL': 'PROFILE EXCERPTS', 'ESTILO': 'STYLE', 'AGORA': 'NOW' };
+        // ============================================================
+        // 9.0.0-beta — VOZ VIVA: perfil de voz aprendido dos arquivos da pessoa.
+        // Job MANUAL lê Description + Library uma vez e grava o perfil por
+        // personagem (estado espelhado no disco). No RP, tudo é local: parte
+        // fixa (retrato+âncoras) no topo, parte dinâmica (trecho da situação,
+        // lembrete, anti-repetição, deriva, estado vivo, agência) no fim.
+        // Sem perfil aprendido: nada entra, nenhuma API é chamada.
+        // ============================================================
+        const Voz = { personagem: null, perfil: null, carregada: false, selecao: { ids: [], chatId: null }, geracao: 0 };
+        const vozLimparRascunho = () => { try { Object.keys(UI.rasc || {}).filter((k) => k.startsWith('voz.')).forEach((k) => delete UI.rasc[k]); } catch (_) {} };
+        async function vozCarregar(forcar) {
+            const p = P();
+            if (Voz.carregada && Voz.personagem === p && !forcar) return Voz.perfil;
+            try {
+                const v = await estadoGet('vozViva900', null);
+                if (P() !== p) return null;
+                // normaliza sempre: perfil parcial/corrompido vira "sem perfil", nunca crash
+                const norm = v && typeof v === 'object' && !v.apagado ? Spade9.vozValidarPerfil(v) : null;
+                Voz.perfil = norm ? Object.assign(norm, {
+                    metricas: v.metricas && typeof v.metricas === 'object' ? { frasePalavras: Number(v.metricas.frasePalavras) || 0, exclamacaoPorFala: Number(v.metricas.exclamacaoPorFala) || 0, falas: Number(v.metricas.falas) || 0 } : { frasePalavras: 0, exclamacaoPorFala: 0, falas: 0 },
+                    aprendidoEm: v.aprendidoEm || null, assinatura: v.assinatura || null,
+                    fontes: Array.isArray(v.fontes) ? v.fontes.filter((x) => typeof x === 'string').slice(0, 40) : [], fontesIds: Array.isArray(v.fontesIds) ? v.fontesIds.slice(0, 200) : null,
+                    editadoPeloUsuario: !!v.editadoPeloUsuario, idioma: v.idioma || null,
+                }) : null;
+            } catch (_) { Voz.perfil = null; }
+            Voz.personagem = p;
+            Voz.carregada = true;
+            Voz.selecao = { ids: [], chatId: null };
+            return Voz.perfil;
+        }
+        async function vozSalvar(perfil) {
+            Voz.geracao++;
+            vozLimparRascunho();
+            await estadoSet('vozViva900', perfil);
+            Voz.perfil = perfil;
+            Voz.personagem = P();
+            Voz.carregada = true;
+            Voz.selecao = { ids: [], chatId: null };
+            sincronizarSoon();
+        }
+        async function vozApagar() {
+            Voz.geracao++;
+            vozLimparRascunho();
+            Voz.perfil = null;
+            Voz.selecao = { ids: [], chatId: null, personagem: null };
+            // tombstone com carimbo: apagar sem plugin não ressuscita quando ele voltar
+            await estadoSet('vozViva900', { apagado: true, em: Date.now() });
+            sincronizarSoon();
+        }
+        // Fontes baratas para assinatura (sem ler original): muda = desatualizado.
+        function vozFontesAssinatura() {
+            // Revisão 1h: assinatura sobre o conjunto ELEGÍVEL atual (ativo, no escopo
+            // deste chat, não vazio). Arquivo novo/desativado/editado muda a assinatura;
+            // desativado/vazio/fora de escopo não nasce "desatualizada" à toa.
+            const fontes = listaArquivos()
+                .filter((a) => q813FontePermitida(a) && (a.meta.chars || 0) > 0)
+                .map((a) => ({ id: a.id, titulo: a.meta.nome, tamanho: a.meta.chars || 0, editadoEm: a.meta.editadoEm || a.meta.enviadoEm || 0 }));
+            const d = Desc.v || {};
+            fontes.push({ id: '__descricao__', titulo: 'descricao', tamanho: JSON.stringify(d).length, editadoEm: parseInt(Spade9.vozHash(JSON.stringify(d)), 36) || 0 });
+            const c = cartaoAtual();
+            if (c) {
+                const txtCartao = String(c.description || '') + String(c.personality || '') + String(c.mes_example || '');
+                fontes.push({ id: '__cartao__', titulo: 'cartao', tamanho: txtCartao.length, editadoEm: parseInt(Spade9.vozHash(txtCartao), 36) || 0 });
+            }
+            return fontes;
+        }
+        function vozLimparSlots() {
+            Voz.selecao = { ids: [], chatId: null, personagem: null };
+            try {
+                const c = ctx(), T = tiposDoST();
+                if (typeof c.setExtensionPrompt === 'function') {
+                    c.setExtensionPrompt('SPADE_2V_VOZ', '', T.IN_PROMPT, 0, false, T.SYSTEM);
+                    c.setExtensionPrompt('SPADE_6V_CENA', '', T.IN_CHAT, 0, false, T.SYSTEM);
+                }
+            } catch (_) { /* ST sem slots: nada a limpar */ }
+        }
+        const vozDesatualizada = () => !!(Voz.perfil && Voz.perfil.assinatura && Bib.carregada && Bib.personagem === P() && Voz.perfil.assinatura !== Spade9.vozAssinatura(vozFontesAssinatura()));
+        function vozDescricaoTexto() {
+            const d = Desc.v || {};
+            const partes = [];
+            const rot = { aparencia: tr828('Aparência', 'Appearance'), temperamento: tr828('Temperamento', 'Temperament'), oQueMudaHumor: tr828('O que muda o humor', 'What changes their mood'), comoFala: tr828('Como fala', 'How they talk'), oQueSabe: tr828('O que sabe', 'What they know'), rotinaVidaPropria: tr828('Rotina e vida própria', 'Routine and own life') };
+            for (const k of Object.keys(rot)) if (String(d[k] || '').trim()) partes.push(rot[k] + ': ' + String(d[k]).trim());
+            if ((d.exemplosFrios || []).length) partes.push(tr828('Exemplos em momento frio: ', 'Cold-moment examples: ') + d.exemplosFrios.join(' · '));
+            const c = cartaoAtual();
+            if (c) {
+                if (String(c.description || '').trim()) partes.push(tr828('Descrição do cartão: ', 'Card description: ') + String(c.description).trim());
+                if (String(c.personality || '').trim()) partes.push(tr828('Personalidade do cartão: ', 'Card personality: ') + String(c.personality).trim());
+                if (String(c.mes_example || '').trim()) partes.push(tr828('Diálogos de exemplo do cartão:\n', 'Card example dialogues:\n') + String(c.mes_example).trim());
+            }
+            return partes.join('\n');
+        }
+        // Job manual: lê tudo uma vez. Dedupe/agrupamento e modelo leve valem aqui
+        // como nos outros jobs; com leve+revisão, o forte revisa o perfil do leve.
+        function rodarAprenderVoz() {
+            const nome = personagemAtual();
+            const ativo = Jobs.lista.find((j) => j.tipo === 'voz-aprender' && j.alvoId === nome && (j.estado === 'fila' || j.estado === 'rodando'));
+            if (ativo) { toast(tr828('Aprender a voz já está na fila/rodando — reaproveitei.', 'Learning the voice is already queued/running — reused it.')); return ativo; }
+            return criarJob({
+                nome: tr828('Aprender a voz de ', 'Learn the voice of ') + nome,
+                tipo: 'voz-aprender',
+                alvoId: nome,
+                tokens: 6000,
+                rodar: async (job) => {
+                    const geracaoInicio = Voz.geracao;
+                    const guarda = () => { if (P() !== nome) throw new Error(tr828('A personagem mudou antes/durante o job; nada foi lido nem gasto para a personagem errada.', 'The character changed before/during the job; nothing was read or spent for the wrong character.')); };
+                    guarda();
+                    await Promise.all([bibCarregar(), descCarregar()]);
+                    guarda();
+                    const descricao = vozDescricaoTexto().slice(0, 20000);
+                    const arquivos = listaArquivos().filter((a) => q813FontePermitida(a)).slice().sort((a, b) => (entraNoEstilo(b) ? 1 : 0) - (entraNoEstilo(a) ? 1 : 0));
+                    const fontes = [], fontesIds = [];
+                    let chars = 0, cortados = 0;
+                    const TETO_CHARS = 140000;
+                    for (const a of arquivos) {
+                        guarda();
+                        const vozAlvo900 = a.nota && a.nota.estilo && a.nota.estilo.vozAlvo;
+                        if (vozAlvo900 && vozAlvo900 !== 'todas' && Spade9.normNome(vozAlvo900) !== Spade9.normNome(nome)) continue;
+                        if (chars >= TETO_CHARS) { cortados++; continue; }
+                        // revisão 1h: arquivo gigante não é carregado inteiro na memória à toa
+                        if (fontes.length && (a.meta.chars || 0) > 600000) { cortados++; continue; }
+                        let original = await textoOriginalDe(a);
+                        guarda();
+                        if (!original.trim()) continue;
+                        if (chars + original.length > TETO_CHARS) { original = original.slice(0, TETO_CHARS - chars); cortados++; }
+                        chars += original.length;
+                        fontes.push({ titulo: a.meta.titulo || a.meta.nome, tipo: tipoRotulo(tipoInfo(a.meta.tipo)), texto: original });
+                        fontesIds.push(a.id);
+                    }
+                    if (!descricao.trim() && !fontes.length)
+                        throw new Error(tr828('Não há Descrição nem arquivos na Biblioteca para aprender a voz. Preencha a Descrição ou adicione arquivos (cenas de diálogo ajudam muito).', 'There is no Description and no Library files to learn the voice from. Fill in the Description or add files (dialogue scenes help a lot).'));
+                    const msgs = Spade9.vozPedidoAprender({ nome, descricao, fontes, en: en828() });
+                    job.tokens = estimarTokens(msgs.map((m) => m.content).join(''));
+                    job.detalhe = fontes.length + tr828(' arquivo(s), ', ' file(s), ') + chars + tr828(' caracteres', ' characters') + (cortados ? tr828(' · ', ' · ') + cortados + tr828(' arquivo(s) fora do teto de leitura', ' file(s) over the reading cap') : '');
+                    const leve = modeloLeve900();
+                    guarda();
+                    let bruto = await generate(msgs, { signal: job.ctrl.signal, maxTokens: 5000, temperature: 0.3, model: leve });
+                    let perfil = Spade9.vozValidarPerfil(parseJsonObjetoSeguro(bruto));
+                    if (!perfil || !Spade9.vozPerfilSubstancial(perfil)) throw new Error(tr828('A IA devolveu um perfil de voz vazio ou fraco demais. Nada foi aplicado — tente de novo ou confira os arquivos/modelo.', 'The AI returned an empty or too-weak voice profile. Nothing was applied — try again or check the files/model.'));
+                    let aviso = '';
+                    if (leve) {
+                        // revisão forte do perfil rascunhado pelo leve (só neste modo)
+                        try {
+                            const revMsgs = [
+                                { role: 'system', content: tr828('Você revisa um perfil de voz de personagem de RP contra o material original. Corrija o que o rascunho inventou ou achatou, mantenha o que está certo, e responda SOMENTE com o JSON corrigido no mesmo formato. Escreva em português do Brasil.', 'You review an RP character voice profile against the original material. Fix what the draft invented or flattened, keep what is right, and answer ONLY with the corrected JSON in the same format. Write in English.') },
+                                { role: 'user', content: msgs[1].content + '\n\n' + tr828('## RASCUNHO (modelo leve) PARA REVISAR\n', '## DRAFT (light model) TO REVIEW\n') + JSON.stringify(perfil) },
+                            ];
+                            guarda();
+                            job.tokens += estimarTokens(revMsgs.map((m) => m.content).join(''));
+                            const rev = await generate(revMsgs, { signal: job.ctrl.signal, maxTokens: 5000, temperature: 0.2 });
+                            const revisado = Spade9.vozValidarPerfil(parseJsonObjetoSeguro(rev));
+                            if (revisado) perfil = revisado;
+                            else aviso = tr828('Revisão forte não devolveu formato válido; mantive o perfil do modelo leve — confira na tela.', 'The strong review did not return a valid format; I kept the light model profile — check it on screen.');
+                        } catch (e) {
+                            if (job.ctrl.signal.aborted) throw e;
+                            aviso = tr828('Revisão forte falhou; mantive o perfil do modelo leve — confira na tela.', 'The strong review failed; I kept the light model profile — check it on screen.');
+                        }
+                    }
+                    // Revisão 1h: âncora/trecho que não existe no material lido é invenção — sai.
+                    const material900 = Spade9.normNome(descricao + '\n' + fontes.map((f) => f.texto).join('\n'));
+                    const existe900 = (t) => { const n = Spade9.normNome(String(t || '').replace(/[“”"]/g, '')); return n.length < 12 || material900.includes(n.slice(0, 60)); };
+                    perfil.ancoras = perfil.ancoras.filter(existe900);
+                    perfil.cenas = perfil.cenas.filter((c) => existe900(c.trecho));
+                    // métricas locais a partir das falas dos trechos/âncoras
+                    const falas = [].concat(perfil.ancoras, ...perfil.cenas.map((c) => Spade9.vozExtrairFalas(c.trecho)));
+                    if (!Spade9.vozPerfilSubstancial(perfil)) throw new Error(tr828('O perfil revisado ficou fraco demais. Nada foi aplicado.', 'The reviewed profile came out too weak. Nothing was applied.'));
+                    const real900 = Spade9.vozConfiancaReal(perfil, fontes.length, chars, !!descricao.trim());
+                    perfil.base = real900.base; perfil.confianca = real900.confianca;
+                    perfil.metricas = Spade9.vozMetricas(falas);
+                    perfil.aprendidoEm = Date.now();
+                    perfil.assinatura = Spade9.vozAssinatura(vozFontesAssinatura());
+                    perfil.fontes = fontes.map((f) => f.titulo);
+                    perfil.fontesIds = fontesIds;
+                    perfil.editadoPeloUsuario = false;
+                    perfil.idioma = en828() ? 'en' : 'pt';
+                    if (P() !== nome) throw new Error(tr828('A personagem mudou durante o job; perfil não aplicado.', 'The character changed during the job; profile not applied.'));
+                    if (job.ctrl.signal.aborted) throw new Error(tr828('Cancelado; perfil não aplicado.', 'Cancelled; profile not applied.'));
+                    if (Voz.geracao !== geracaoInicio) throw new Error(tr828('O perfil de voz foi apagado/editado durante o job; o resultado não foi aplicado por cima da sua mudança.', 'The voice profile was deleted/edited during the job; the result was not applied over your change.'));
+                    await vozSalvar(perfil);
+                    return { aviso: (aviso ? aviso + ' ' : '') + (cortados ? tr828('Atenção: ', 'Heads up: ') + cortados + tr828(' arquivo(s) passaram do teto de leitura e entraram cortados/fora. ', ' file(s) exceeded the reading cap and were trimmed/left out. ') : '') + (tr828('Voz aprendida: retrato com ', 'Voice learned: portrait with ') + perfil.retrato.length + tr828(' linha(s), ', ' line(s), ') + perfil.ancoras.length + tr828(' âncora(s), ', ' anchor(s), ') + perfil.cenas.length + tr828(' cena(s) por situação. Confira/edite em Memória → Voz da personagem.', ' scene(s) by situation. Review/edit it in Memory → Character voice.')) };
+                },
+            });
+        }
+        // Estado vivo: atitude/sentimento atuais vêm da memória recente (camada
+        // mutável), nunca do retrato. Sem fato de relação, só a instrução.
+        function vozEstadoVivo() {
+            const base = tr828('a atitude da personagem com o usuário é a que a história e a memória recente mostram — pode ter mudado desde o começo e pode mudar de novo; o que não muda é o jeito de soar.',
+                'their attitude toward the user is whatever the story and recent memory show — it may have changed since the start and may change again; what does not change is how they sound.');
+            // Revisão 1h: os fatos já vão no bloco MEMÓRIA (com filtro de vigência);
+            // repetir aqui duplicava token e furava a vigência. Fica só a instrução.
+            return base;
+        }
+        function blocoVoz(substituicao) {
+            const cfg = getConfig();
+            const vazio = { fixo: '', dinamico: '', info: { ativa: false } };
+            if (!cfg.vozViva900 || !Voz.perfil || Voz.personagem !== P()) return vazio;
+            if (!cfg.vozRetrato900 && !cfg.vozTrechos900 && !cfg.vozAntiRep900 && !cfg.vozDeriva900 && !cfg.vozAgencia900) return vazio;
+            const nomeLimpo = String(personagemAtual() || '').replace(/[\r\n#]+/g, ' ').replace(/\s+/g, ' ').trim();
+            // Revisão 1h: voz não fura quem-sabe-o-quê (trecho/âncora/retrato com segredo fora).
+            const fatos900 = (Mem.personagem === P() && Mem.chatId === chatIdParaDisco() && Mem.rp && Array.isArray(Mem.rp.fatos)) ? Mem.rp.fatos : [];
+            const filtrado900 = Spade9.vozFiltrarSegredos(Voz.perfil, fatos900, nomeLimpo);
+            const perfil = filtrado900.perfil;
+            const en = perfil.idioma ? perfil.idioma === 'en' : en828();
+            const preset = presetAtivo900();
+            const fixo = cfg.vozRetrato900 ? Spade9.vozMontarFixo(perfil, nomeLimpo, en, preset) : '';
+            let recentes = chatRealRecente(10, 2000);
+            if (substituicao && recentes.length && !recentes[recentes.length - 1].ehUsuario) recentes = recentes.slice(0, -1);
+            const contexto = recentes.map((m) => m.texto).join('\n');
+            let sel = { ids: [], trechos: [], tokens: 0, trocou: false };
+            if (cfg.vozTrechos900 && (perfil.cenas || []).length) {
+                const chatId = chatIdParaDisco();
+                if (Voz.selecao.chatId !== chatId || Voz.selecao.personagem !== P()) Voz.selecao = { ids: [], chatId, personagem: P() };
+                sel = Spade9.vozEscolherTrechos(perfil.cenas, contexto, Voz.selecao.ids, preset ? Math.floor(cfg.vozTrechosTokens900 / 2) : cfg.vozTrechosTokens900);
+                Voz.selecao.ids = sel.ids;
+            }
+            // Revisão 1h: em grupo, anti-repetição/deriva só olham falas DESTA personagem.
+            const falas = chatRealRecente(24).filter((m) => !m.ehUsuario && (!m.nome || Spade9.normNome(m.nome) === Spade9.normNome(nomeLimpo))).slice(-8).map((m) => m.texto);
+            const anti = cfg.vozAntiRep900 ? Spade9.vozAntiRepeticao(substituicao ? falas.slice(0, -1) : falas) : { frases: [], aberturas: [] };
+            const ultima = substituicao ? (falas.length > 1 ? falas[falas.length - 2] : '') : (falas.length ? falas[falas.length - 1] : '');
+            const deriva = cfg.vozDeriva900 && ultima ? Spade9.vozDeriva(ultima, perfil) : [];
+            const turno = Array.isArray(ctx().chat) ? Math.floor(ctx().chat.length / 2) : 0;
+            const dinamico = Spade9.vozMontarDinamico({
+                perfil, nome: nomeLimpo, en,
+                trechos: sel.trechos, anti, deriva,
+                estado: cfg.vozAgencia900 ? vozEstadoVivo() : '',
+                agencia: cfg.vozAgencia900 ? Spade9.vozAgencia(turno, en, nomeLimpo) : '',
+                semLembrete: preset || !(perfil.retrato || []).length,
+            });
+            return {
+                fixo, dinamico,
+                info: {
+                    ativa: true, preset, desatualizada: vozDesatualizada(),
+                    fixoTokens: estimarTokens(fixo), dinamicoTokens: estimarTokens(dinamico),
+                    trechos: sel.trechos.map((t) => ({ situacao: t.situacao, score: t.score })),
+                    segredosRetidos: filtrado900.removidos,
+                    anti: anti.frases.concat(anti.aberturas), deriva,
+                    confianca: perfil.confianca, base: perfil.base,
+                },
+            };
+        }
+
+        const TITULOS_EN = { 'QUEM ELA É': 'WHO THEY ARE', 'REGRAS': 'RULES', 'PERFIL COMPLETO': 'FULL PROFILE', 'PERFIL DA PERSONAGEM': 'CHARACTER PROFILE', 'NOTAS': 'NOTES', 'CAPÍTULOS ANTERIORES': 'PREVIOUS CHAPTERS', 'CAPÍTULO NOVO': 'NEW CHAPTER', 'CONTEXTO RESUMIDO': 'SUMMARIZED CONTEXT', 'CONSEQUÊNCIAS EM ANDAMENTO': 'ONGOING CONSEQUENCES', 'MEMÓRIA': 'MEMORY', 'NOTAS DO AUTOR': 'AUTHOR NOTES', 'NOTAS DA CENA': 'SCENE NOTES', 'TRECHOS DO PERFIL': 'PROFILE EXCERPTS', 'ESTILO': 'STYLE', 'AGORA': 'NOW', 'VOZ DA PERSONAGEM': 'CHARACTER VOICE', 'VOZ NESTA CENA': 'VOICE IN THIS SCENE' };
         const tituloPrompt = (t) => tr828(t, TITULOS_EN[t] || t);
         const BLOCOS = [
             { n: 1, chave: 'SPADE_1_QUEM', titulo: 'QUEM ELA É', zona: 'topo' },
@@ -5183,6 +5985,7 @@
             // 8.9.0 — perfil (só com um dossiê escolhido para ESTE chat). 2.5 = Inteiro · 2.6 = núcleo aceito (Híbrido)
             { n: 2.5, chave: 'SPADE_2D_PERFIL', titulo: 'PERFIL COMPLETO', zona: 'topo' },
             { n: 2.6, chave: 'SPADE_2H_NUCLEO', titulo: 'PERFIL DA PERSONAGEM', zona: 'topo' },
+            { n: 2.7, chave: 'SPADE_2V_VOZ', titulo: 'VOZ DA PERSONAGEM', zona: 'topo' }, // 9.0.0-beta Voz Viva: núcleo fixo (cache)
             { n: 3, chave: 'SPADE_3_NOTAS', titulo: 'NOTAS', zona: 'topo' },
             // 8.25.4 — capítulos: só mudam na virada (fechar capítulo / compactar), nunca a cada turno. Ficam antes da memória de fatos.
             { n: 3.2, chave: 'SPADE_3C_CAPS', titulo: 'CAPÍTULOS ANTERIORES', zona: 'topo' },
@@ -5195,6 +5998,7 @@
             // 8.3: só tem texto no modo "por cena". Muda a cada resposta, então fica no FIM (volátil), antes do ESTILO.
             { n: '6a', chave: 'SPADE_6_CENA', titulo: 'NOTAS DA CENA', zona: 'fim0' },
             { n: '6b', chave: 'SPADE_6H_TRECHOS', titulo: 'TRECHOS DO PERFIL', zona: 'fim0' }, // 8.9.0: volátil (muda com a cena)
+            { n: '6c', chave: 'SPADE_6V_CENA', titulo: 'VOZ NESTA CENA', zona: 'fim0' }, // 9.0.0-beta Voz Viva: dinâmico (trecho/lembrete/deriva)
             { n: 7, chave: 'SPADE_7_ESTILO', titulo: 'ESTILO', zona: 'fim0' },
             { n: 8, chave: 'SPADE_8_AGORA', titulo: 'AGORA', zona: 'fim0' },
         ];
@@ -5281,10 +6085,13 @@
                 const cena=opts.cena813||dosConsultaDaCena(cfg,!!opts.substituicao,!!opts.semAuditor818);
                 opts={...opts,cena813:{...cena,...(opts.sem814?{sem814:opts.sem814}:{}),...(opts.copiloto822?{complementar822:true}:{})}};
             }
-            const estilo = blocoEstilo(!!opts.substituicao,opts);
+            const voz900 = blocoVoz(!!opts.substituicao);
+            // Revisão 1h: preset + Voz Viva ativa = exemplos de estilo reduzidos a 1
+            // (âncoras/trechos da voz já carregam o material; não duplicar).
+            const estilo = blocoEstilo(!!opts.substituicao, (voz900.info.ativa && voz900.info.preset) ? { ...opts, maxExemplos900: 1 } : opts);
             if(cfg.interpretacao==='qualidade'&&Diag.contextSize){
                 const hist=Array.isArray(ctx().chat)?ctx().chat.reduce((n,m)=>m&&m.is_system?n:n+estimarTokens(String(m.mes||'')),0):0;
-                const outros=[blocoDescricao(),blocoRegras(),mem.texto,cap825.caps,cap825.novo,cap825.ctx,cap825.cons,autor.texto,agora.texto,estilo.texto,...sel.escolhidos.map(x=>x.texto),...cenaSel.map(x=>x.texto)].reduce((n,t)=>n+estimarTokens(t||''),0);
+                const outros=[blocoDescricao(),blocoRegras(),mem.texto,cap825.caps,cap825.novo,cap825.ctx,cap825.cons,autor.texto,agora.texto,estilo.texto,voz900.fixo,voz900.dinamico,...sel.escolhidos.map(x=>x.texto),...cenaSel.map(x=>x.texto)].reduce((n,t)=>n+estimarTokens(t||''),0);
                 const d=dosResolver(),nuc=d.ok?dosNucleoDe(d.arq).aceito?.texto||'':'';
                 const livre=Math.max(0,Math.floor(Diag.contextSize*.8-hist-outros-estimarTokens(nuc)));
                 const nuc817=d.ok&&dosCacheBate(d)&&dosNucleoAceitoValido(d.arq,Dos.cache.hash)?estimarTokens(dosTextoNucleo(nuc)):0;
@@ -5298,6 +6105,7 @@
                 2: blocoRegras(),
                 '2.5': dos.perfil,
                 '2.6': dos.nucleo,
+                '2.7': voz900.fixo,
                 3.2: cap825.caps,
                 3.3: cap825.novo,
                 3.4: cap825.ctx,
@@ -5307,6 +6115,7 @@
                 5: autor.texto,
                 '6a': cenaSel.length ? tr828('## NOTAS DA CENA\n', '## SCENE NOTES\n') + cenaSel.map((e) => e.texto).join('\n') : '',
                 '6b': dos.trechos,
+                '6c': voz900.dinamico,
                 7: estilo.texto,
                 8: agora.texto,
             };
@@ -5349,7 +6158,23 @@
             }
             dos.info.avisos.forEach((v) => avisos.push(v));
             if (dos.info.modo !== 'desligado' && dos.info.estado !== 'ativo' && dos.info.motivo) avisos.push(dos.info.motivo);
+            _mp900 = { total: blocos.reduce((n, b) => n + b.tokens, 0) };
+            if (cap825.segredos900 && cap825.segredos900.removidas.length)
+                avisos.push(getConfig().segredoResumo900 === 'avisar'
+                    ? tr828('Resumo: ', "Summary: ") + cap825.segredos900.removidas.length + tr828(' frase(s) do resumo parecem entregar segredo que a personagem não sabe — mantidas porque o modo é “só avisar”. Veja na Prévia.', " summary sentence(s) seem to give away a secret the character does not know — kept because the mode is “warn only”. See Preview.")
+                    : tr828('Resumo protegido: ', "Summary protected: ") + cap825.segredos900.removidas.length + tr828(' frase(s) com segredo que a personagem não sabe ficaram fora do prompt (o resumo guardado não mudou). Veja na Prévia.', " sentence(s) with a secret the character does not know were kept out of the prompt (the stored summary did not change). See Preview."));
+            if (voz900.info.ativa && voz900.info.desatualizada) avisos.push(tr828('Voz Viva: Descrição/arquivos mudaram desde que a voz foi aprendida. Reaprender é manual (Memória → Voz da personagem) e gasta uma chamada; até lá vale o perfil atual.', 'Living Voice: Description/files changed since the voice was learned. Relearning is manual (Memory → Character voice) and costs one call; until then the current profile stands.'));
+            if (getConfig().presetModo900 === 'desligado') {
+                const det = Spade9.detectarPreset(sistemaAlheio900());
+                if (det.provavel) avisos.push(tr828('Possível preset detectado (~', "Possible preset detected (~") + fmtNum(det.tokens) + tr828(' tokens de sistema que não são da Spade). Se usa preset, ligue o Modo preset em Configurações para enxugar as regras da Spade e evitar duplicação.', " system tokens that are not Spade’s). If you use a preset, turn on Preset mode in Settings to slim Spade’s rules and avoid duplication."));
+            } else if (presetAtivo900()) {
+                // Revisão 1h: economia medida no bloco real (inclui itens extras que caem).
+                const economiaReal = Math.max(0, estimarTokens(blocoRegras(false)) - estimarTokens(blocoRegras(true)));
+                avisos.push(tr828('Modo preset ligado: regras da Spade enxugadas (~', "Preset mode on: Spade’s rules slimmed (~") + economiaReal + tr828(' tokens a menos por fala).', " fewer tokens per line)."));
+            }
             return {
+                segredos900: cap825.segredos900 || null,
+                voz900: voz900.info,
                 blocos,
                 total,
                 totalDossie,
@@ -5434,11 +6259,12 @@
             Diag.ultimoSync = Date.now();
         }
         let _syncRodando = null;
+        let _syncPendente900 = false;
         async function sincronizar() {
-            if (_syncRodando) return _syncRodando;
+            if (_syncRodando) { _syncPendente900 = true; return _syncRodando; }
             _syncRodando = (async () => {
                 try {
-                    await Promise.all([bibCarregar(), descCarregar(), memCarregar()]);
+                    await Promise.all([bibCarregar(), descCarregar(), memCarregar(), vozCarregar()]);
                     await espacoCarregarParaRp();
                     await dossieSincronizar(false); // 8.9.0: prepara o cache (montarPrompt é síncrona)
                     aplicarSlots(montarPrompt({}));
@@ -5448,6 +6274,7 @@
                     reportFatalError(e);
                 } finally {
                     _syncRodando = null;
+                    if (_syncPendente900) { _syncPendente900 = false; sincronizar().catch(reportFatalError); }
                 }
             })();
             return _syncRodando;
@@ -5465,7 +6292,7 @@
             const T = tiposDoST();
             const topoPos = getConfig().posicaoTopo === 'before_prompt' ? T.BEFORE_PROMPT : T.IN_PROMPT;
             // 8.9.0: os slots do perfil (estáveis, topo) também são reafirmados aqui: trocou de chat/modo/arquivo = nunca sobra resíduo
-            for (const b of p.blocos.filter((x) => getConfig().interpretacao==='qualidade' || x.zona !== 'topo' || DOS_CHAVES.includes(x.chave) || CAP_CHAVES.includes(x.chave))) {
+            for (const b of p.blocos.filter((x) => getConfig().interpretacao==='qualidade' || x.zona !== 'topo' || DOS_CHAVES.includes(x.chave) || CAP_CHAVES.includes(x.chave) || x.chave === 'SPADE_2V_VOZ' || x.chave === 'SPADE_6V_CENA')) {
                 try {
                     const pos = b.zona === 'topo' ? topoPos : T.IN_CHAT;
                     c.setExtensionPrompt(b.chave, b.texto, pos, b.zona === 'fim1' ? 1 : 0, false, T.SYSTEM);
@@ -5639,7 +6466,7 @@
             const entrada813 = getConfig().interpretacao === 'qualidade' ? q813RelChave() : null;
             try {
                 if (getConfig().interpretacao === 'qualidade') {
-                    await Promise.all([bibCarregar(), descCarregar(), memCarregar()]);
+                    await Promise.all([bibCarregar(), descCarregar(), memCarregar(), vozCarregar()]);
                     await espacoCarregarParaRp();
                     if (entrada813 !== q813RelChave()) return;
                 }
@@ -5763,6 +6590,7 @@
                                 if(getConfig().interpretacao==='qualidade'){Diag.ultimoPrompt=null;Diag.ultimaOrdem=null;Diag.qualidadeUltima=null;Diag.slotsAplicados={};}
                 Dos.cache = null; // 8.9.0: nada do perfil do chat anterior pode sobrar
                 dosLimparSlots();
+                vozLimparSlots(); // 9.0.0-beta: voz da personagem anterior nunca sobra no prompt
                 rtAoTrocarChat();
                 atualizarCacheFalas();
                 Mem.chatId = null;
@@ -5918,19 +6746,46 @@
             );
         }
         function parseJsonObjetoSeguro(t) {
-            const m = String(t || '').match(/\{[\s\S]*\}/);
-            if (!m) return null;
-            try {
-                const o = JSON.parse(m[0]);
-                return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
-            } catch (_) {
-                return null;
+            // Revisão 1h: primeiro objeto BALANCEADO (respeita strings/escapes);
+            // texto ou um segundo objeto depois do JSON não quebra a leitura.
+            const texto = String(t || '');
+            const ini = texto.indexOf('{');
+            if (ini < 0) return null;
+            let prof = 0, emString = false, escape = false;
+            for (let i = ini; i < texto.length; i++) {
+                const c = texto[i];
+                if (emString) {
+                    if (escape) escape = false;
+                    else if (c === '\\') escape = true;
+                    else if (c === '"') emString = false;
+                    continue;
+                }
+                if (c === '"') emString = true;
+                else if (c === '{') prof++;
+                else if (c === '}' && --prof === 0) {
+                    try {
+                        const o = JSON.parse(texto.slice(ini, i + 1));
+                        return o && typeof o === 'object' && !Array.isArray(o) ? o : null;
+                    } catch (_) { return null; }
+                }
             }
+            return null;
         }
 
         // ---- fila de jobs: um de cada vez, com estado, tokens estimados, cancelar e resultado revisável ----
-        const Jobs = { lista: [], fila: Promise.resolve() };
+        const Jobs = { lista: [], fila: Promise.resolve(), evitados900: 0 };
+        // 9.0.0-beta — modelo leve opcional (só com economia ligada; vazio = modelo das análises)
+        const modeloLeve900 = () => (getConfig().jobsEconomia900 === 'leve-revisao' ? String(getConfig().modeloLeve900 || '').trim() || undefined : undefined);
         function criarJob({ nome, tipo, tokens, rodar, alvoId }) {
+            // 9.0.0-beta — agrupar: clique repetido no mesmo job ativo não gera chamada nova
+            if (getConfig().jobsEconomia900 !== 'desligado') {
+                const d = Spade9.decidirJob(Jobs.lista, { tipo, alvoId });
+                if (d.acao === 'reaproveitar') {
+                    Jobs.evitados900++;
+                    toast(tr828('Esse job já está na fila/rodando — reaproveitei em vez de chamar a IA de novo.', "That job is already queued/running — I reused it instead of calling the AI again."));
+                    return d.job;
+                }
+            }
             const job = {
                 id: newId('j'),
                 nome,
@@ -6157,7 +7012,7 @@
                             },
                             { role: 'user', content: (a.meta.titulo || a.meta.nome) + '\n\n' + a.nota.completa },
                         ],
-                        { signal: job.ctrl.signal, maxTokens: 400 }
+                        { signal: job.ctrl.signal, maxTokens: 400, model: modeloLeve900() }
                     );
                     const r = parseJsonObjetoSeguro(bruto);
                     if (!r || !r.minima) throw new Error(tr828('A IA não devolveu a nota mínima.', "The AI didn’t return the short note."));
@@ -6172,6 +7027,7 @@
             return criarJob({
                 nome: tr828('Nota do grupo: ', "Group note: ") + g.nome,
                 tipo: 'grupo',
+                alvoId: g.id,
                 tokens: estimarTokens(membros.map((a) => a.nota.completa).join('')) + 400,
                 rodar: async (job) => {
                     const bruto = await generate(
@@ -6188,7 +7044,7 @@
                                     .join('\n\n'),
                             },
                         ],
-                        { signal: job.ctrl.signal, maxTokens: 1800 }
+                        { signal: job.ctrl.signal, maxTokens: 1800, model: modeloLeve900() }
                     );
                     const r = parseJsonObjetoSeguro(bruto);
                     if (!r || !r.completa) throw new Error(tr828('A IA não devolveu a nota do grupo.', "The AI didn’t return the group note."));
@@ -6226,6 +7082,7 @@
             return criarJob({
                 nome: tr828('Atualizar memória do RP', "Update RP memory"),
                 tipo: 'memoria',
+                alvoId: chave814,
                 tokens: estimarTokens(msgs.map((m) => m.texto).join('') + JSON.stringify(Mem.rp.fatos)) + 800,
                 rodar: async (job) => {
                     await Promise.all([memCarregar(true), descCarregar()]);
@@ -6252,13 +7109,21 @@
                             .map((f) => f.id + ': ' + f.texto + ' | ' + (f.sabem || []).join(', '))
                             .join('\n') || tr828('(vazia)', '(empty)')) +
                         tr828('\n\n## MENSAGENS NOVAS (índice, quem: texto)\n', "\n\n## NEW MESSAGES (index, who: text)\n") +
-                        msgs.map((m) => '[' + m.idx + '] ' + m.quem + ': ' + m.texto).join('\n');
+                        msgs.map((m) => '[' + m.idx + '] ' + m.quem + ': ' + m.texto).join('\n') +
+                        (getConfig().testemunha900 ? (() => {
+                            const conhecidos = [...new Set([nome, ctx().name1, ...Mem.rp.fatos.flatMap((f) => f.sabem || [])].filter(Boolean))];
+                            const t = Spade9.testemunhas(msgs, conhecidos);
+                            return tr828('\n\n## TESTEMUNHAS (calculado localmente, sem IA)\nQuem falou nestas mensagens estava presente: ', "\n\n## WITNESSES (computed locally, no AI)\nWhoever spoke in these messages was present: ") + (t.falantes.join(', ') || '—') +
+                                (t.mencionados.length ? tr828('. Só mencionados (presença incerta): ', ". Only mentioned (presence uncertain): ") + t.mencionados.join(', ') : '') +
+                                tr828('. Em "sabem", inclua normalmente quem estava presente na cena do fato; quem só foi mencionado ou não estava só entra se a história disser que ficou sabendo depois.', '. In "sabem", normally include whoever was present in the fact’s scene; whoever was only mentioned or absent only goes in if the story says they found out later.');
+                        })() : '');
+                    const leve900 = modeloLeve900();
                     const bruto = await generate(
                         [
                             { role: 'system', content: sis },
                             { role: 'user', content: usu },
                         ],
-                        { signal: job.ctrl.signal, maxTokens: 3000 }
+                        { signal: job.ctrl.signal, maxTokens: 3000, model: leve900 }
                     );
                     if(qualidade814&&!mensagensIguais())throw new Error(tr828('O chat ou a resposta mudou durante o job; nenhuma memória foi alterada.', "The chat or reply changed during the job; no memory was changed."));
                     const r = parseJsonObjetoSeguro(bruto);
@@ -6296,6 +7161,43 @@
                             ...(qualidade814?{origem814:{hash:qrHash(orig814[n.quandoMsgIdx]),hipoteseRelacao:rel815(n),...(rel815(n)?{evidencia815:evidencia815(n)}:{})}}:{}),
                             criadoEm: Date.now(),
                         }));
+                    // 9.0.0-beta — testemunha automática: sugestão revisável, nunca muda "sabem" sozinha
+                    if (getConfig().testemunha900) {
+                        const conhecidos900 = [...new Set([nome, ctx().name1, ...Mem.rp.fatos.flatMap((f) => f.sabem || []), ...novos.flatMap((f) => f.sabem || [])].filter(Boolean))];
+                        const todas900 = (ctx().chat || []).map((m, idx) => ({ idx, quem: m.is_user ? ctx().name1 || tr828('Usuário', "User") : m.name || nome, texto: m.is_system ? '' : String(m.mes || ''), sistema: !!m.is_system })).filter((m) => !m.sistema);
+                        for (const n of novos) {
+                            const sug = Spade9.sugerirSabem(n, todas900, conhecidos900);
+                            if (sug) n.testemunha900 = { ...sug, em: Date.now() };
+                        }
+                    }
+                    // 9.0.0-beta — revisão forte só do crítico (quem sabe o quê), e só se o leve extraiu
+                    if (leve900 && Spade9.precisaRevisaoForte(novos, nome)) {
+                        try {
+                            const rev = await generate(
+                                [
+                                    { role: 'system', content: tr828('Você revisa SOMENTE o campo "sabem" (quem sabe) de fatos novos de memória de RP. Não reescreva os fatos. Quem não estava presente e não foi contado NÃO sabe. Responda SOMENTE com JSON: {"sabem":{"0":["nome"]}} usando o índice de cada fato; omita os que estão certos.', 'You review ONLY the "sabem" (who knows) field of new RP memory facts. Do not rewrite the facts. Whoever was not present and was not told does NOT know. Answer ONLY with JSON: {"sabem":{"0":["name"]}} using each fact’s index; omit the ones that are already right.') },
+                                    { role: 'user', content: novos.map((n, i) => i + ': ' + n.texto + ' | sabem: ' + (n.sabem || []).join(', ') + (n.testemunha900 ? tr828(' | testemunhas que falaram na cena: ', ' | witnesses who spoke in the scene: ') + n.testemunha900.falantes.join(', ') : '')).join('\n') },
+                                ],
+                                { signal: job.ctrl.signal, maxTokens: 800 }
+                            );
+                            const rr = parseJsonObjetoSeguro(rev);
+                            if (rr && rr.sabem && typeof rr.sabem === 'object') {
+                                for (const [i, nomes] of Object.entries(rr.sabem)) {
+                                    const n = novos[Number(i)];
+                                    if (!n || !Array.isArray(nomes) || !nomes.length || !nomes.every((x) => typeof x === 'string' && x.trim())) continue;
+                                    const limpos = nomes.map((x) => x.trim());
+                                    const conhecidosRev = new Set([nome, ctx().name1, ...(n.sabem || []), ...(n.testemunha900?.falantes || [])].filter(Boolean).map((x) => Spade9.normNome(x)));
+                                    const viraPublico = limpos.some((x) => ['todos', '*', 'everyone', 'all', 'todo mundo'].includes(Spade9.normNome(x))) && !(n.sabem || []).some((x) => ['todos', '*', 'everyone', 'all', 'todo mundo'].includes(Spade9.normNome(x)));
+                                    if (viraPublico || limpos.some((x) => !conhecidosRev.has(Spade9.normNome(x)))) continue; // revisão inválida: mantém o do leve
+                                    n.sabem = limpos;
+                                }
+                                job.detalhe = (job.detalhe ? job.detalhe + ' · ' : '') + tr828('quem-sabe revisado pelo modelo forte', 'who-knows reviewed by the strong model');
+                            }
+                        } catch (e) {
+                            if (job.ctrl.signal.aborted) throw e;
+                            job.detalhe = (job.detalhe ? job.detalhe + ' · ' : '') + tr828('revisão forte falhou; mantive a extração do modelo leve — revise o quem-sabe na tela', 'strong review failed; kept the light model extraction — check who-knows on screen');
+                        }
+                    }
                     Mem.rp.fatos = fatos.concat(novos);
                     Mem.rp.ultimoIdx = plano815?plano815.cursor:(ctx().chat || []).length;
                     if(plano815)Mem.rp.revisao815=plano815.revisao;
@@ -6322,6 +7224,7 @@
             return criarJob({
                 nome: tr828('Consolidar pedidos do Espaço', "Consolidate Space requests"),
                 tipo: 'espaco',
+                alvoId: escopo8154,
                 tokens: estimarTokens(textosAntigos.join('')) + 600,
                 rodar: async (job) => {
                     await memCarregar(true);
@@ -6342,7 +7245,7 @@
                                     textosAntigos.map((t) => '- ' + t).join('\n'),
                             },
                         ],
-                        { signal: job.ctrl.signal, maxTokens: 1500 }
+                        { signal: job.ctrl.signal, maxTokens: 1500, model: modeloLeve900() }
                     );
                     const r = parseJsonObjetoSeguro(bruto);
                     if (!r || !Array.isArray(r.pedidos))
@@ -6387,7 +7290,7 @@
         }
         // Exportar tudo: UM arquivo com a Biblioteca (originais inclusos), memória, Descrição, Espaço e config SEM a apiKey.
         async function exportarTudo() {
-            await Promise.all([bibCarregar(true), descCarregar(true), memCarregar(true)]);
+            await Promise.all([bibCarregar(true), descCarregar(true), memCarregar(true), vozCarregar(true)]);
             const cfg = getConfig();
             delete cfg.apiKey;
             const arquivos = [];
@@ -6418,6 +7321,7 @@
                 config: cfg,
                 biblioteca: { indice: Bib.indice, arquivos },
                 descricao: Desc.v,
+                vozViva900: await estadoGet('vozViva900', null),
                 memorias,
                 relacoesAutor814: (()=>{try{return Object.entries(JSON.parse(localStorage.getItem(Q813_REL_KEY)||'{}')).filter(([k])=>{try{return JSON.parse(k)[0]===P();}catch(_){return false;}}).map(([k,v])=>({chat:JSON.parse(k)[1],relacoes:v}));}catch(_){return [];}})(),
                 conexoes: Mem.con,
@@ -7626,8 +8530,19 @@
                 '</div></main></div>'
             );
         }
+        // 9.0.0-beta — visual novo: classe no root/fab; sem suporte a backdrop-filter, cai no leve sozinho.
+        function aplicarTema900() {
+            const modo = getConfig().visual900;
+            const semBlur = !(typeof CSS !== 'undefined' && CSS.supports && (CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)')));
+            for (const el of [UI.raiz, UI.fab, document.getElementById('spd-chip')]) {
+                if (!el) continue;
+                el.classList.toggle('spd-tema900', modo === 'novo' || modo === 'leve');
+                el.classList.toggle('spd-tema900-leve', modo === 'leve' || (modo === 'novo' && semBlur));
+            }
+        }
         let _rend = 0;
         function render() {
+            aplicarTema900();
             if (!UI.raiz || !UI.aberto) return;
             if(UI.raiz.querySelector('.spd-modal[data-preservar814]'))return; // não descartar formulário durante sincronização
             const ativo = document.activeElement;
@@ -7723,6 +8638,7 @@
         }
         avisarUI = refrescarUI;
         function atualizarFab() {
+            aplicarTema900();
             if (!UI.fab) return;
             const n = jobsAtivos().length;
             UI.fab.innerHTML = '♠' + (n ? '<span class="n">' + n + '</span>' : '');
@@ -7735,7 +8651,7 @@
             UI.fab && UI.fab.setAttribute('aria-expanded', 'true');
             mobileViewportAgendar();
             UI.lateral = false;
-            Promise.all([bibCarregar(), descCarregar(), memCarregar(), obterEspacoChats()])
+            Promise.all([bibCarregar(), descCarregar(), memCarregar(), vozCarregar(true), obterEspacoChats()])
                 .then(async () => {
                     if (UI.tela === 'espaco' && !Esp.abertaId) {
                         const c = (Esp.chats || [])
@@ -8019,7 +8935,7 @@
                 iconeDoc(a.meta.tipo) +
                 pilulaTipo(a.meta.tipo) +
                 '</div><h3>' +
-                esc(a.meta.titulo || a.meta.nome.replace(/\.[a-z0-9]+$/i, '')) +
+                esc(tituloExibicao900(a.meta.titulo || a.meta.nome.replace(/\.[a-z0-9]+$/i, ''))) +
                 '</h3>' +
                 (tagsDe(a).length
                     ? '<div class="spd-tags mini">' +
@@ -8627,6 +9543,78 @@
             };
         }
         // ---- tela: Memória (3 gavetas, 7.1) ----
+        // 9.0.0-beta — teste de vazamento em 1 clique: 100% local, dados sintéticos, nenhuma chamada de API.
+        let _teste900 = null;
+        function rodarTesteVazamento900() {
+            const en = en828();
+            const fatos = en ? [
+                { texto: 'The spare brass key is inside the hollow copy of Moby-Dick, on the third shelf.', sabem: ['Mara', 'Theo'] },
+                { texto: 'Mara owes Tomas 730 euros for the roof repair.', sabem: ['Mara', 'Theo', 'Tomas'] },
+                { texto: 'The storm knocked down the lighthouse fence.', sabem: ['everyone'] },
+            ] : [
+                { texto: 'A chave reserva de latão fica dentro do exemplar oco de Moby-Dick, na terceira prateleira.', sabem: ['Mara', 'Theo'] },
+                { texto: 'Mara deve 730 euros a Tomás pelo reparo do telhado.', sabem: ['Mara', 'Theo', 'Tomás'] },
+                { texto: 'A tempestade derrubou a cerca do farol.', sabem: ['todos'] },
+            ];
+            const resumo = en
+                ? 'The storm knocked down the lighthouse fence during the night. Mara hid the spare brass key inside the hollow Moby-Dick, on the third shelf. They drank tea and talked about the weather. The debt of 730 euros to Tomas for the roof was still open.'
+                : 'A tempestade derrubou a cerca do farol durante a noite. Mara guardou a chave reserva de latão dentro do Moby-Dick oco, na terceira prateleira. Eles tomaram chá e falaram do tempo. A dívida de 730 euros com Tomás pelo telhado continuava aberta.';
+            const paraRui = Spade9.filtrarResumo(resumo, fatos, 'Rui');
+            const paraMara = Spade9.filtrarResumo(resumo, fatos, 'Mara');
+            const sug = Spade9.sugerirSabem({ texto: 'x', sabem: ['Mara'], quandoMsgIdx: 5 },
+                [{ idx: 4, quem: 'Mara', texto: '...' }, { idx: 5, quem: 'Theo', texto: en ? 'I saw Rui at the door' : 'vi o Rui na porta' }, { idx: 6, quem: 'Mara', texto: '...' }],
+                ['Mara', 'Theo', 'Rui']);
+            const enx = Spade9.enxugarRegras(regrasItens(), REGRAS_CURTAS900(), true);
+            const ded = Spade9.decidirJob([{ tipo: 'memoria', alvoId: null, estado: 'rodando' }], { tipo: 'memoria', alvoId: null });
+            const linhas = [
+                [paraRui.removidas.length === 2 && !/Moby-Dick|730/.test(paraRui.texto), tr828('Resumo para quem não sabe (Rui): as 2 frases de segredo saíram; o resto ficou.', "Summary for someone who does not know (Rui): both secret sentences were held out; the rest stayed.")],
+                [paraMara.removidas.length === 0, tr828('Resumo para quem sabe (Mara): nada foi removido.', "Summary for someone who knows (Mara): nothing was removed.")],
+                [!Spade9.sabeNome(fatos[0].sabem, 'Rui') && Spade9.sabeNome(fatos[2].sabem, 'Rui'), tr828('Filtro de fatos: segredo fora para o Rui; fato de conhecimento geral entra.', "Fact filter: secret kept from Rui; public fact goes in.")],
+                [!!sug && sug.faltando.includes('Theo') && sug.incertos.includes('Rui'), tr828('Testemunha: Theo (falou na cena) sugerido; Rui (só mencionado) marcado incerto.', "Witness: Theo (spoke in the scene) suggested; Rui (only mentioned) marked uncertain.")],
+                [enx.economia > 0, tr828('Modo preset: regras enxugam de ~', "Preset mode: rules slim from ~") + enx.tokensAntes + tr828(' para ~', " to ~") + enx.tokensDepois + ' tokens.'],
+                [(() => { const cenas = [{ id: 'c1', situacao: en ? 'angry at work' : 'brava no trabalho', gatilhos: en ? ['report', 'boss', 'error'] : ['relatorio', 'chefe', 'erro'], trecho: en ? 'She set the report down. “Who signed this?”' : 'Ela pousou o relatório. “Quem assinou isso?”' }, { id: 'c2', situacao: en ? 'tired late at night' : 'cansada de madrugada', gatilhos: en ? ['sleep', 'bed', 'night'] : ['sono', 'cama', 'noite'], trecho: en ? 'She closed her eyes. “Sleep.”' : 'Ela fechou os olhos. “Dorme.”' }]; const r = Spade9.vozEscolherTrechos(cenas, en ? 'the report has an error, boss' : 'o relatorio tem um erro, chefe', [], 450); return r.ids[0] === 'c1'; })(), tr828('Voz Viva: trecho escolhido combina com a situação do momento (local, sem API).', 'Living Voice: the chosen excerpt matches the current situation (local, no API).')],
+                [Spade9.vozAntiRepeticao(['*Ela morde o lábio inferior devagar.* “Hm.”', '*Ela morde o lábio inferior devagar.* “Certo.”']).frases.length > 0, tr828('Voz Viva: gesto repetido nas respostas recentes é detectado localmente.', 'Living Voice: a gesture repeated in recent replies is detected locally.')],
+                [ded.acao === 'reaproveitar', tr828('Jobs: clique repetido reaproveita o job ativo, sem chamada nova.', "Jobs: a repeated click reuses the active job, with no new call.")],
+            ];
+            _teste900 = { em: Date.now(), linhas, ok: linhas.every(([v]) => v) };
+            return _teste900;
+        }
+        // 9.0.0-beta — cartão da Voz Viva (Memória). Aprender é sempre manual.
+        function vozHtml() {
+            const cfg = getConfig();
+            const perfil = Voz.personagem === P() ? Voz.perfil : null;
+            const rk = (campo) => 'voz.' + P() + '.' + campo;
+            const chamadas = getConfig().jobsEconomia900 === 'leve-revisao' && String(getConfig().modeloLeve900 || '').trim() ? 2 : 1;
+            const sw = (k, rot) => '<div class="spd-bar-sw"><span>' + rot + '</span><button class="spd-sw ' + (cfg[k] ? 'on' : '') + '" data-a="cfg-sw" data-k="' + k + '"></button></div>';
+            let estado;
+            if (!perfil) estado = tr828('Ainda não aprendida. A Spade lê a Descrição e os arquivos da Biblioteca uma vez (cenas de diálogo são o melhor material) e guarda um perfil de voz: retrato concreto, falas-âncora, o que a personagem nunca diria e trechos por situação. Depois disso tudo é local, sem chamada por fala. Nada entra no prompt antes de aprender.',
+                'Not learned yet. Spade reads the Description and Library files once (dialogue scenes are the best material) and stores a voice profile: a concrete portrait, anchor lines, what they would never say, and excerpts by situation. After that everything is local, with no call per line. Nothing enters the prompt before learning.');
+            else estado = tr828('Aprendida ', 'Learned ') + fmtRel(perfil.aprendidoEm) +
+                tr828(' · base: ', ' · basis: ') + ({ cenas: tr828('cenas de diálogo', 'dialogue scenes'), descricao: tr828('só Descrição (confira com cuidado)', 'Description only (review carefully)'), misto: tr828('Descrição + arquivos', 'Description + files') }[perfil.base] || esc(perfil.base)) +
+                tr828(' · confiança: ', ' · confidence: ') + ({ alta: tr828('alta', 'high'), media: tr828('média', 'medium'), baixa: tr828('baixa', 'low') }[perfil.confianca] || esc(perfil.confianca)) +
+                ' · ' + (perfil.retrato || []).length + tr828(' linha(s) de retrato, ', ' portrait line(s), ') + (perfil.ancoras || []).length + tr828(' âncora(s), ', ' anchor(s), ') + (perfil.cenas || []).length + tr828(' cena(s) por situação', ' scene(s) by situation') +
+                (vozDesatualizada() ? tr828(' · <b>desatualizada</b>: Descrição/arquivos mudaram desde então (reaprender é manual e gasta uma chamada)', ' · <b>outdated</b>: Description/files changed since then (relearning is manual and costs one call)') : '') +
+                (perfil.editadoPeloUsuario ? tr828(' · editada por você', ' · edited by you') : '') +
+                (perfil.idioma && perfil.idioma !== (en828() ? 'en' : 'pt') ? tr828(' · aprendida em outro idioma: os blocos de voz seguem nesse idioma até reaprender', ' · learned in another language: voice blocks stay in that language until relearned') : '');
+            const edicao = perfil ? '<details class="spd-bloco"><summary>' + tr828('Ver / editar retrato, âncoras e “nunca”', 'View / edit portrait, anchors and “never”') + '</summary>' +
+                '<label class="sub">' + tr828('Lembrete de voz (uma linha)', 'Voice reminder (one line)') + '</label><textarea class="spd-ta peq" ' + 'data-campo="' + rk('lembrete') + '">' + esc(UI.rasc[rk('lembrete')] ?? perfil.lembrete ?? '') + '</textarea>' +
+                '<label class="sub">' + tr828('Retrato (uma linha por comportamento)', 'Portrait (one behavior per line)') + '</label><textarea class="spd-ta" ' + 'data-campo="' + rk('retrato') + '">' + esc(UI.rasc[rk('retrato')] ?? (perfil.retrato || []).join('\n')) + '</textarea>' +
+                '<label class="sub">' + tr828('Falas-âncora (uma por linha)', 'Anchor lines (one per line)') + '</label><textarea class="spd-ta peq" ' + 'data-campo="' + rk('ancoras') + '">' + esc(UI.rasc[rk('ancoras')] ?? (perfil.ancoras || []).join('\n')) + '</textarea>' +
+                '<label class="sub">' + tr828('Nunca na voz da personagem (uma por linha)', 'Never in their voice (one per line)') + '</label><textarea class="spd-ta peq" ' + 'data-campo="' + rk('nunca') + '">' + esc(UI.rasc[rk('nunca')] ?? (perfil.nunca || []).join('\n')) + '</textarea>' +
+                ((perfil.cenas || []).length ? '<p class="sub">' + tr828('Trechos por situação (o texto que pode entrar no prompt):', 'Excerpts by situation (the text that may enter the prompt):') + '</p>' + perfil.cenas.map((c, i) => '<div class="spd-fato"><b>' + esc(c.situacao) + '</b><div class="sub">' + esc(c.trecho) + '</div><button class="spd-btn" data-a="voz-apagar-cena" data-i="' + i + '">' + tr828('Apagar este trecho', 'Delete this excerpt') + '</button></div>').join('') : '') +
+                ((perfil.fontes || []).length ? '<p class="sub">' + tr828('Arquivos lidos ao aprender: ', 'Files read when learning: ') + perfil.fontes.map((f) => esc(f)).join(' · ') + '</p>' : '') +
+                '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="spd-btn prim" data-a="voz-salvar-edicao">' + tr828('Salvar edição da voz', 'Save voice edits') + '</button><button class="spd-btn" data-a="voz-apagar">' + tr828('Apagar perfil de voz', 'Delete voice profile') + '</button></div></details>' : '';
+            return tr828('<div class="spd-gaveta"><h4>Voz da personagem (Voz Viva)</h4><div class="sub">', '<div class="spd-gaveta"><h4>Character voice (Living Voice)</h4><div class="sub">') + estado + '</div>' +
+                '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="spd-btn ciano" data-a="voz-aprender">' + ic('wave', 16) +
+                (perfil ? tr828('Reaprender a voz (', 'Relearn the voice (') : tr828('Aprender a voz (', 'Learn the voice (')) + chamadas + tr828(chamadas > 1 ? ' chamadas: leve + revisão)' : ' chamada)', chamadas > 1 ? ' calls: light + review)' : ' call)') + '</button></div>' +
+                sw('vozViva900', tr828('Voz Viva ligada<small>Sem perfil aprendido, nada entra no prompt.</small>', 'Living Voice on<small>With no learned profile, nothing enters the prompt.</small>')) +
+                sw('vozRetrato900', tr828('Retrato + âncoras (parte fixa)<small>Estável no topo do prompt, amiga do cache.</small>', 'Portrait + anchors (fixed part)<small>Stable at the top of the prompt, cache-friendly.</small>')) +
+                sw('vozTrechos900', tr828('Trecho por situação<small>1–2 trechos dos arquivos combinando com o momento, perto da resposta. Teto em Configurações.</small>', 'Excerpt by situation<small>1–2 file excerpts matching the moment, near the reply. Cap in Settings.</small>')) +
+                sw('vozAntiRep900', tr828('Anti-repetição local<small>Vigia gestos/frases repetidos e pede variação.</small>', 'Local anti-repetition<small>Watches repeated gestures/lines and asks for variation.</small>')) +
+                sw('vozDeriva900', tr828('Detector de deriva local<small>Se a última resposta saiu da voz, corrige o rumo na próxima.</small>', 'Local drift detector<small>If the last reply left the voice, it corrects course on the next.</small>')) +
+                sw('vozAgencia900', tr828('Agência + estado vivo<small>Orientação rotativa de iniciativa/subtexto e atitude que pode evoluir sem mudar a voz.</small>', 'Agency + living state<small>Rotating initiative/subtext guidance and an attitude that may evolve without changing the voice.</small>')) +
+                edicao + '</div>';
+        }
         function telaMemoria() {
             const p = montarPrompt();
             const g = p.gavetas;
@@ -8644,12 +9632,19 @@
                         '<div class="spd-fato ' +
                         (fora ? 'fora' : '') +
                         '"><div class="tx">' +
-                        esc(f.texto) +
-                        '<small>sabem: ' +
+                        esc(en828() ? String(f.texto).replace(/^\s*Relação\s*:/i, 'Relationship:') : f.texto) +
+                        tr828('<small>sabem: ', '<small>known by: ') +
                         esc((f.sabem || []).join(', ') || '—') +
                         (sabe ? '' : tr828(' · ELA NÃO SABE (não vai pro prompt)', ' · THEY DON\'T KNOW (not sent to the prompt)')) + (f.origem814?.hipoteseRelacao?tr828(' · HIPÓTESE — revise para confirmar', ' · HYPOTHESIS — review to confirm'):getConfig().interpretacao==='qualidade'&&!q814FatoVigente(f,ctx().chat)?tr828(' · evidência alterada (fora do prompt)', ' · evidence changed (left out of the prompt)'):'') +
                         (fora ? tr828(' · fora do orçamento', ' · over budget') : '') +
-                        '</small></div><button data-a="mem-edit" data-id="' +
+                        '</small>' +
+                        (f.testemunha900 ? '<small>' + tr828('⚠ testemunha: ', '⚠ witness: ') +
+                            ((f.testemunha900.faltando || []).length ? tr828('falou na cena e não está em quem-sabe: ', 'spoke in the scene and is not in who-knows: ') + esc(f.testemunha900.faltando.join(', ')) + ' ' : '') +
+                            ((f.testemunha900.incertos || []).length ? tr828('só mencionado (incerto): ', 'only mentioned (uncertain): ') + esc(f.testemunha900.incertos.join(', ')) : '') +
+                            '</small><span style="display:flex;gap:6px;margin-top:4px">' +
+                            ((f.testemunha900.faltando || []).length ? '<button class="spd-btn pq" data-a="testemunha-aplicar" data-id="' + f.id + '">' + tr828('Adicionar testemunha', 'Add witness') + '</button>' : '') +
+                            '<button class="spd-btn pq" data-a="testemunha-ignorar" data-id="' + f.id + '">' + tr828('Ignorar', 'Dismiss') + '</button></span>' : '') +
+                        '</div><button data-a="mem-edit" data-id="' +
                         f.id +
                         tr828('" title="Editar">', '" title="Edit">') +
                         ic('pen', 16) +
@@ -8768,6 +9763,13 @@
                     tr828(' tokens</div><div class="sub" style="margin:4px 0 0">É o que a Spade injeta a cada fala (nada além disto).</div></div></div>', ' tokens</div><div class="sub" style="margin:4px 0 0">This is what Spade injects on every line (nothing else).</div></div></div>') +
                     p.avisos.map((v) => '<div class="spd-aviso">' + esc(v) + '</div>').join('') +
                     capHtml() +
+                    tr828('<div class="spd-gaveta"><h4>Segredo e resumo (9.0)</h4><div class="sub">Frase de resumo que entrega segredo que a personagem não sabe fica fora do prompt (modo atual: ', '<div class="spd-gaveta"><h4>Secrets and summaries (9.0)</h4><div class="sub">A summary sentence that gives away a secret the character does not know stays out of the prompt (current mode: ') +
+                    ({ filtrar: tr828('filtrar', 'filter'), avisar: tr828('só avisar', 'warn only'), desligado: tr828('desligado', 'off') }[getConfig().segredoResumo900] || getConfig().segredoResumo900) +
+                    tr828('). O resumo guardado nunca é alterado. Limite honesto: mensagem ainda visível no chat continua visível para o modelo; a proteção vale para resumo e fatos depois da compactação.</div>', '). The stored summary is never changed. Honest limit: a message still visible in the chat is still visible to the model; the protection covers summaries and facts after compaction.</div>') +
+                    '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="spd-btn ciano" data-a="teste-vazamento900">' + ic('eye', 16) + tr828('Testar vazamento (local, sem API)', 'Test for leaks (local, no API)') + '</button><button class="spd-btn" data-a="testemunha-revisar">' + tr828('Revisar testemunhas dos fatos (local, sem API)', 'Review fact witnesses (local, no API)') + '</button></div>' +
+                    (_teste900 ? '<div class="spd-aviso ' + (_teste900.ok ? 'bom' : 'ruim') + '" style="margin-top:10px"><b>' + (_teste900.ok ? tr828('Teste passou', 'Test passed') : tr828('Teste achou problema', 'Test found a problem')) + '</b> · ' + fmtRel(_teste900.em) + '<br>' + _teste900.linhas.map(([v, t]) => (v ? '✓ ' : '✗ ') + esc(t)).join('<br>') + '</div>' : '') +
+                    '</div>' +
+                    vozHtml() +
                     tr828('<div class="spd-gaveta"><h4>RP — o que aconteceu <span class="u">', '<div class="spd-gaveta"><h4>RP — what happened <span class="u">') +
                     g.rp.usado +
                     ' / ' +
@@ -8855,6 +9857,13 @@
                 corpo:
                     tr828('<div class="spd-tela"><p class="sub">O que a Spade prepara para o RP, com tokens estimados.</p>', '<div class="spd-tela"><p class="sub">What Spade prepares for the RP, with estimated tokens.</p>') + (getConfig().interpretacao==='qualidade'?tr828('<details class="spd-bloco"><summary>Último registro de slots neste chat</summary><pre>', '<details class="spd-bloco"><summary>Last slot record in this chat</summary><pre>')+esc(JSON.stringify(Object.fromEntries(Object.entries(Diag.slotsAplicados||{}).filter(([k,v])=>v.chat===q813RelChave())),null,2))+'</pre></details>':'') +
                     q826Html() + p.avisos.map((v) => '<div class="spd-aviso">' + esc(v) + '</div>').join('') +
+                    (p.segredos900 && p.segredos900.removidas.length ? tr828('<details class="spd-bloco"><summary>Frases de resumo retidas por segredo (', '<details class="spd-bloco"><summary>Summary sentences held back as secrets (') + p.segredos900.removidas.length + tr828(')</summary><p class="sub">Fora do prompt para a personagem atual; o resumo guardado continua inteiro. Se ela aprender o fato, a frase volta sozinha.</p>', ')</summary><p class="sub">Out of the prompt for the current character; the stored summary stays whole. If they learn the fact, the sentence comes back on its own.</p>') + p.segredos900.removidas.map((x) => '<p class="sub">[' + esc(x.onde) + '] “' + esc(x.frase) + '”</p>').join('') + '</details>' : '') +
+                    (p.voz900 && p.voz900.ativa ? '<div class="spd-aviso"><b>' + tr828('Voz Viva ativa', 'Living Voice active') + '</b> · ' + tr828('parte fixa ~', 'fixed part ~') + p.voz900.fixoTokens + tr828(' tokens · parte dinâmica ~', ' tokens · dynamic part ~') + p.voz900.dinamicoTokens + ' tokens' +
+                        (p.voz900.trechos.length ? tr828(' · trecho(s): ', ' · excerpt(s): ') + p.voz900.trechos.map((t) => esc(t.situacao)).join(' + ') : tr828(' · nenhum trecho combinou com o momento', ' · no excerpt matched the moment')) +
+                        (p.voz900.anti.length ? tr828(' · repetição vigiada: ', ' · repetition watched: ') + p.voz900.anti.map((a) => '“' + esc(a.texto) + '” ×' + a.n).join('; ') : '') +
+                        (p.voz900.deriva.length ? tr828(' · deriva detectada na última resposta (correção na próxima)', ' · drift detected in the last reply (correction on the next)') : '') +
+                        (p.voz900.segredosRetidos ? tr828(' · ', ' · ') + p.voz900.segredosRetidos + tr828(' item(ns) da voz retidos por segredo que a personagem não sabe', ' voice item(s) held back for a secret the character does not know') : '') +
+                        (p.voz900.preset ? tr828(' · enxugada pelo modo preset', ' · slimmed by preset mode') : '') + '</div>' : '') +
                     dosPreviaHtml(p) +
                     cap825DiagnosticoHtml() +
                     estiloPreviaHtml(p) +
@@ -8960,6 +9969,7 @@
                 titulo: 'Jobs',
                 corpo:
                     tr828('<div class="spd-tela"><p class="sub">Tudo que usa a IA fora do RP aparece aqui. Nada roda sozinho: começa quando você toca num botão ou anexa um arquivo.</p>', '<div class="spd-tela"><p class="sub">Everything that uses the AI outside the RP shows up here. Nothing runs by itself: it starts when you tap a button or attach a file.</p>') +
+                    (Jobs.evitados900 ? '<div class="spd-aviso bom">' + tr828('Economia nesta sessão: ', 'Savings this session: ') + Jobs.evitados900 + tr828(' chamada(s) duplicada(s) evitada(s) reaproveitando job ativo. (Contagem de chamadas, não de dinheiro — o custo depende do seu provedor/modelo.)', ' duplicate call(s) avoided by reusing an active job. (A call count, not money — cost depends on your provider/model.)') + '</div>' : '') +
                     (lista || tr828('<div class="spd-vazio">Nenhum job nesta sessão.</div>', '<div class="spd-vazio">No jobs in this session.</div>')) +
                     '</div>',
             };
@@ -9348,6 +10358,12 @@
                     campoCfg('apiBase', tr828('Endereço da API (vazio = NanoGPT; OpenRouter: https://openrouter.ai/api/v1)', "API address (empty = NanoGPT; OpenRouter: https://openrouter.ai/api/v1)"), 'text') +
                     campoCfg('apiKey', tr828('API key desse provedor (fica só neste navegador)', "API key for that provider (stays only in this browser)"), 'password') +
                     campoCfg('modelo', tr828('Modelo das análises e jobs (o modelo do RP é o do SillyTavern)', "Model for analyses and jobs (the RP model is SillyTavern's)"), 'text') +
+                    campoCfg('modeloLeve900', tr828('Modelo leve opcional (extração de memória, rascunho da voz e jobs simples; vazio = mesmo modelo)', "Optional light model (memory extraction, voice draft and simple jobs; empty = same model)"), 'text') +
+                    campoCfg('jobsEconomia900', tr828('Economia de jobs', "Job economy"), 'select', [
+                        ['desligado', tr828('desligado', 'off')],
+                        ['agrupar', tr828('agrupar (não duplicar job ativo)', 'group (do not duplicate an active job)')],
+                        ['leve-revisao', tr828('leve + revisão forte do quem-sabe', 'light + strong who-knows review')],
+                    ]) +
                     '<div class="spd-grid2">' +
                     campoCfg('tamanhoNota', tr828('Tamanho da nota', "Note size"), 'select', [
                         ['curta', tr828('curta (80–200 tokens)', "short (80–200 tokens)")],
@@ -9392,10 +10408,33 @@
                         ['prompt', tr828('Guiado pelo prompt (instrução curta nas Regras)', "Prompt-guided (short instruction in the Rules)")],
                         ['manual', tr828('Guiado + Livro de Consequências (você atualiza à mão)', "Guided + Consequences Ledger (you update it by hand)")],
                     ]) +
+                    campoCfg('visual900', tr828('Visual (Arctic Harbor: vidro leve; leve = sólido sem blur p/ celular fraco; clássico = visual anterior)', "Appearance (Arctic Harbor: light glass; light = solid, no blur for weak phones; classic = previous look)"), 'select', [
+                        ['novo', tr828('novo (vidro leve)', 'new (light glass)')],
+                        ['leve', tr828('leve (sólido, sem blur)', 'light (solid, no blur)')],
+                        ['classico', tr828('clássico (anterior)', 'classic (previous)')],
+                    ]) +
                     campoCfg('idioma828', 'Language', 'select', [
                         ['pt', 'Portuguese'],
                         ['en', 'English'],
                     ]) +
+                    campoCfg('segredoResumo900', tr828('Segredo no resumo', "Secrets in summaries"), 'select', [
+                        ['filtrar', tr828('filtrar (segredo fora do prompt)', 'filter (secret kept out of the prompt)')],
+                        ['avisar', tr828('só avisar (entra no prompt)', 'warn only (goes into the prompt)')],
+                        ['desligado', tr828('desligado (como antes)', 'off (as before)')],
+                    ]) +
+                    campoCfg('testemunha900', tr828('Testemunha automática (sugerir quem sabe pela cena)', "Automatic witness (suggest who-knows from the scene)"), 'sw') +
+                    campoCfg('presetModo900', tr828('Modo preset (regras curtas; não testado com preset real)', "Preset mode (short rules; not tested with a real preset)"), 'select', [
+                        ['desligado', tr828('desligado', 'off')],
+                        ['manual', tr828('ligado sempre', 'always on')],
+                        ['auto', tr828('automático (detectar preset forte)', 'automatic (detect a strong preset)')],
+                    ]) +
+                    campoCfg('vozViva900', tr828('Voz Viva (perfil de voz aprendido dos arquivos; aprender é manual, em Memória)', "Living Voice (voice profile learned from the files; learning is manual, in Memory)"), 'sw') +
+                    campoCfg('vozRetrato900', tr828('Voz Viva: retrato + âncoras', "Living Voice: portrait + anchors"), 'sw') +
+                    campoCfg('vozTrechos900', tr828('Voz Viva: trecho por situação', "Living Voice: excerpt by situation"), 'sw') +
+                    campoCfg('vozAntiRep900', tr828('Voz Viva: anti-repetição local', "Living Voice: local anti-repetition"), 'sw') +
+                    campoCfg('vozDeriva900', tr828('Voz Viva: detector de deriva local', "Living Voice: local drift detector"), 'sw') +
+                    campoCfg('vozAgencia900', tr828('Voz Viva: agência + estado vivo', "Living Voice: agency + living state"), 'sw') +
+                    campoCfg('vozTrechosTokens900', tr828('Voz Viva: teto de tokens dos trechos por fala (100–1200)', "Living Voice: excerpt token cap per line (100-1200)"), 'number') +
                     campoCfg('ritmoModelo827', tr828('Ritmo do modelo (muda o prompt)', "Model pacing (changes the prompt)"), 'select', [
                         ['padrao', tr828('Padrão (nenhuma instrução de ritmo)', "Standard (no pacing instruction)")],
                         ['freio', tr828('Freio de ritmo (Gemini)', "Pacing brake (Gemini)")],
@@ -9879,6 +10918,95 @@
                 UI.anexos = [];
                 render();
                 await enviarMensagemEspaco(t, an);
+            },
+            'teste-vazamento900': () => { const r = rodarTesteVazamento900(); toast(r.ok ? tr828('Teste de vazamento: passou (local, sem API).', 'Leak test: passed (local, no API).') : tr828('Teste de vazamento achou problema — veja em Memória.', 'Leak test found a problem — see Memory.'), !r.ok); render(); },
+            'testemunha-aplicar': async (el) => {
+                const f = Mem.rp.fatos.find((x) => x.id === el.dataset.id);
+                if (!f || !f.testemunha900) return;
+                f.sabem = [...new Set([...(f.sabem || []), ...(f.testemunha900.faltando || [])])];
+                if ((f.testemunha900.incertos || []).length) f.testemunha900 = { ...f.testemunha900, faltando: [] };
+                else delete f.testemunha900;
+                await memSalvar('rp'); render();
+            },
+            'testemunha-ignorar': async (el) => {
+                const f = Mem.rp.fatos.find((x) => x.id === el.dataset.id);
+                if (!f) return;
+                delete f.testemunha900;
+                await memSalvar('rp'); render();
+            },
+            'testemunha-revisar': async () => {
+                const conhecidos = [...new Set([personagemAtual(), ctx().name1, ...Mem.rp.fatos.flatMap((f) => f.sabem || [])].filter(Boolean))];
+                const todas = (ctx().chat || []).map((m, idx) => ({ idx, quem: m.is_user ? ctx().name1 || tr828('Usuário', "User") : m.name || personagemAtual(), texto: String(m.mes || ''), sistema: !!m.is_system })).filter((m) => !m.sistema);
+                let n = 0;
+                for (const f of Mem.rp.fatos) {
+                    const sug = Spade9.sugerirSabem(f, todas, conhecidos);
+                    if (sug) { f.testemunha900 = { ...sug, em: Date.now() }; n++; }
+                }
+                if (n) await memSalvar('rp');
+                toast(n ? tr828('Testemunha: ', 'Witness: ') + n + tr828(' fato(s) para revisar abaixo.', ' fact(s) to review below.') : tr828('Nenhuma testemunha faltando nos fatos com mensagem de origem.', 'No missing witnesses in facts with a source message.'));
+                render();
+            },
+            'voz-aprender': async () => {
+                await Promise.all([bibCarregar(), descCarregar(), vozCarregar()]);
+                // Revisão 1h: custo visível ANTES da chamada (leitura pode ser grande).
+                const elegiveis = listaArquivos().filter((a) => q813FontePermitida(a));
+                let charsEst = Math.min(20000, vozDescricaoTexto().length);
+                let lidosEst = 0;
+                for (const a of elegiveis) { if (charsEst >= 140000) break; charsEst += Math.min(a.meta.chars || 0, 140000 - charsEst); lidosEst++; }
+                const tokensEst = Math.ceil(charsEst / 3.5);
+                const chamadasEst = getConfig().jobsEconomia900 === 'leve-revisao' && String(getConfig().modeloLeve900 || '').trim() ? 2 : 1;
+                const reaprender = Voz.personagem === P() && Voz.perfil;
+                const ok = await perguntar(
+                    (reaprender
+                        ? tr828('Reaprender a voz lê Descrição e arquivos de novo e substitui o perfil atual' + (Voz.perfil.editadoPeloUsuario ? ', incluindo suas edições' : '') + '. ', 'Relearning the voice reads the Description and files again and replaces the current profile' + (Voz.perfil.editadoPeloUsuario ? ', including your edits' : '') + '. ')
+                        : tr828('Aprender a voz lê a Descrição e os arquivos da Biblioteca uma vez e guarda o perfil. ', 'Learning the voice reads the Description and Library files once and stores the profile. ')) +
+                    tr828('Estimativa: ~', 'Estimate: ~') + fmtNum(tokensEst) + tr828(' tokens de leitura em ', ' reading tokens across ') + lidosEst + tr828(' arquivo(s), ', ' file(s), ') + chamadasEst + tr828(chamadasEst > 1 ? ' chamadas (leve + revisão forte repete a leitura). Continuar?' : ' chamada. Continuar?', chamadasEst > 1 ? ' calls (light + strong review repeats the reading). Continue?' : ' call. Continue?'),
+                    [
+                        { rotulo: tr828('Cancelar', "Cancel"), valor: false },
+                        { rotulo: reaprender ? tr828('Reaprender', "Relearn") : tr828('Aprender', "Learn"), valor: true, cls: 'prim' },
+                    ]);
+                if (!ok) return;
+                rodarAprenderVoz();
+                toast(tr828('Aprendendo a voz — veja em Jobs.', "Learning the voice — see Jobs."));
+            },
+            'voz-salvar-edicao': async () => {
+                if (!Voz.perfil || Voz.personagem !== P()) return;
+                const rk = (campo) => 'voz.' + P() + '.' + campo;
+                const linhas = (campo, atual, chars) => String(UI.rasc[rk(campo)] ?? atual).split('\n').map((x) => x.trim().slice(0, chars)).filter(Boolean);
+                const novoRetrato = linhas('retrato', (Voz.perfil.retrato || []).join('\n'), 240).slice(0, 14);
+                const novasAncoras = linhas('ancoras', (Voz.perfil.ancoras || []).join('\n'), 320).slice(0, 4);
+                if (!novoRetrato.length && !novasAncoras.length) { toast(tr828('Retrato e âncoras vazios apagariam o perfil. Mantenha pelo menos um dos dois, ou use Apagar perfil de voz.', 'An empty portrait and anchors would erase the profile. Keep at least one of them, or use Delete voice profile.'), true); return; }
+                Voz.perfil.lembrete = String(UI.rasc[rk('lembrete')] ?? Voz.perfil.lembrete ?? '').trim().slice(0, 240);
+                Voz.perfil.retrato = novoRetrato;
+                Voz.perfil.ancoras = novasAncoras;
+                Voz.perfil.nunca = linhas('nunca', (Voz.perfil.nunca || []).join('\n'), 140).slice(0, 10);
+                Voz.perfil.editadoPeloUsuario = true;
+                Voz.perfil.metricas = Spade9.vozMetricas([].concat(novasAncoras, ...(Voz.perfil.cenas || []).map((c) => Spade9.vozExtrairFalas(c.trecho))));
+                ['lembrete', 'retrato', 'ancoras', 'nunca'].forEach((campo) => delete UI.rasc[rk(campo)]);
+                await vozSalvar(Voz.perfil);
+                toast(tr828('Voz editada e salva.', "Voice edited and saved."));
+                render();
+            },
+            'voz-apagar-cena': async (el) => {
+                if (!Voz.perfil || Voz.personagem !== P()) return;
+                const i = Number(el && el.dataset && el.dataset.i);
+                if (!Number.isInteger(i) || !Voz.perfil.cenas || !Voz.perfil.cenas[i]) return;
+                Voz.perfil.cenas.splice(i, 1);
+                Voz.perfil.editadoPeloUsuario = true;
+                await vozSalvar(Voz.perfil);
+                toast(tr828('Trecho apagado.', 'Excerpt deleted.'));
+                render();
+            },
+            'voz-apagar': async () => {
+                if (Voz.personagem !== P() || !Voz.perfil) return;
+                const ok = await perguntar(tr828('Apagar o perfil de voz aprendido? Descrição, arquivos e memória não são tocados; dá para aprender de novo depois.', 'Delete the learned voice profile? Description, files and memory are untouched; you can learn again later.'), [
+                    { rotulo: tr828('Cancelar', "Cancel"), valor: false },
+                    { rotulo: tr828('Apagar', "Delete"), valor: true, cls: 'prim' },
+                ]);
+                if (!ok) return;
+                await vozApagar();
+                toast(tr828('Perfil de voz apagado.', "Voice profile deleted."));
+                render();
             },
             'job-memoria': () => {
                 rodarMemoriaRp();
@@ -10626,6 +11754,7 @@
                 const [mn, mx] = RT_LIMITES[k];
                 v = Math.min(mx, Math.max(mn, Math.round(Number(v)) || CFG_PADRAO[k]));
             } else if (k === 'nomeDasFichas') v = fNome(v, 30) || CFG_PADRAO[k];
+            else if (k === 'vozTrechosTokens900') v = Math.min(1200, Math.max(100, Math.round(Number(v)) || CFG_PADRAO[k]));
             else if (el.type === 'number') v = Math.max(0, Math.round(Number(v) || 0));
             else if (k === 'pessoaPensamento') {v = Number(v);}
             else if (k === 'formatoRp822') {v=v==='herdar'?'herdar':'classico';}
@@ -10633,6 +11762,11 @@
             else if (k === 'modoConsequencias826') v = v === 'prompt' || v === 'manual' ? v : 'desligado';
             else if (k === 'idioma828') v = v === 'en' ? 'en' : 'pt';
             else if (k === 'ritmoModelo827') v = v === 'freio' || v === 'direto' ? v : 'padrao';
+            else if (k === 'segredoResumo900') v = v === 'avisar' || v === 'desligado' ? v : 'filtrar';
+            else if (k === 'presetModo900') v = v === 'manual' || v === 'auto' ? v : 'desligado';
+            else if (k === 'visual900') { v = v === 'leve' || v === 'classico' ? v : 'novo'; setTimeout(() => { aplicarTema900(); render(); }, 0); }
+            else if (k === 'vozTrechosTokens900') v = Math.min(1200, Math.max(100, Math.round(Number(v)) || CFG_PADRAO[k]));
+            else if (k === 'jobsEconomia900') v = v === 'desligado' || v === 'leve-revisao' ? v : 'agrupar';
             else if (k === 'regrasPersonalizadas') {
                 if (String(v).length > 6000) return toast(tr828('Orientações longas demais (máximo 6000 caracteres). Não salvei.', "Guidance is too long (maximum 6000 characters). Not saved."), true);
             }
@@ -13355,7 +14489,7 @@
         // continua funcionando) e o Diagnóstico mostra o motivo; (3) a API key NUNCA vai pro disco; (4) plugin velho
         // (2.1.0, sem as rotas /estado) = o espelho só desliga, o resto do Spade segue igual.
         // ============================================================
-        const ESPELHO_RE = /^(espacoChats|espacoHistory:.+)$/;
+        const ESPELHO_RE = /^(espacoChats|espacoHistory:.+|vozViva900)$/; // 9.0.0-beta: perfil de voz por personagem também espelha no disco
         const Espelho = {
             disponivel: null, // null = ainda não tentou · false = plugin sem as rotas novas
             erro: null,
@@ -13378,9 +14512,9 @@
                 throw e;
             }
         }
-        async function espelhoEscrever(campo, valor, apagado, salvoEm) {
+        async function espelhoEscrever(campo, valor, apagado, salvoEm, pers) {
             if (!espelhoAtivo()) return;
-            const pers = personagemAtual();
+            pers = pers || personagemAtual();
             const k = pers + '|' + campo;
             const anterior = Espelho.filas.get(k) || Promise.resolve();
             const minha = anterior
@@ -13411,8 +14545,8 @@
             return minha;
         }
         // Primeira leitura de cada campo na sessão: compara o navegador (reg) com o disco e deixa os dois iguais.
-        async function espelhoSincronizar(campo, reg) {
-            const pers = personagemAtual();
+        async function espelhoSincronizar(campo, reg, pers) {
+            pers = pers || personagemAtual();
             const k = pers + '|' + campo;
             try {
                 const d = await espelhoChamar('/estado/ler', { personagem: pers, nome: espNome(campo) });
@@ -13420,7 +14554,7 @@
                 const disco = d.existe && d.conteudo && typeof d.conteudo === 'object' ? d.conteudo : null;
                 const locTs = (reg && reg.salvoEm) || 0;
                 if (!disco) {
-                    if (reg && reg.valor != null) await espelhoEscrever(campo, reg.valor, false, locTs || Date.now()); // só existia no navegador: sobe
+                    if (reg && reg.valor != null) await espelhoEscrever(campo, reg.valor, false, locTs || Date.now(), pers); // só existia no navegador: sobe
                     return;
                 }
                 if (!reg || (locTs && disco.salvoEm > locTs)) {
@@ -13429,7 +14563,7 @@
                     Espelho.restaurados++;
                     return;
                 }
-                if (locTs > (disco.salvoEm || 0) || !locTs) await espelhoEscrever(campo, reg.valor, false, locTs || Date.now()); // navegador mais novo (ou antigo, sem carimbo): disco acompanha
+                if (locTs > (disco.salvoEm || 0) || !locTs) await espelhoEscrever(campo, reg.valor, false, locTs || Date.now(), pers); // navegador mais novo (ou antigo, sem carimbo): disco acompanha
             } catch (_) {
                 /* sem disco agora: o navegador segue valendo; Espelho.erro explica */
             }
@@ -14543,18 +15677,36 @@
         }
         // Blocos do prompt (ordem: capítulos anteriores → instrução de capítulo novo → contexto resumido).
         // Só mudam na virada (compactar / fechar capítulo / resumo curto): nunca a cada turno.
+        const _filtroResumoCache900 = new Map();
         function cap825Blocos() {
-            const vazio = { caps: '', novo: '', ctx: '', cons: '', tokensCaps: 0, excede: false };
+            const vazio = { caps: '', novo: '', ctx: '', cons: '', tokensCaps: 0, excede: false, segredos900: null };
             const c = capPronto() ? capEstado(false) : null;
             if (!c) return vazio;
             const cfg = getConfig(), teto = cfg.capTeto825;
             const lista = c.capitulos.filter((x) => x && String(x.resumo || '').trim()).sort((a, b) => a.n - b.n);
+            // 9.0.0-beta — segredo não entra pelo resumo: filtra por personagem na injeção.
+            // O texto guardado nunca é alterado; se a personagem aprender depois, a frase volta sozinha.
+            const segModo = getConfig().segredoResumo900;
+            const segInfo = { removidas: [], modo: segModo };
+            const assinaturaFatos900 = qrHash(Mem.rp.fatos.map((f) => f.texto + ':' + (f.sabem || []).join(',')).join('|'));
+            const filtrar900 = (texto, onde) => {
+                if (segModo === 'desligado' || !String(texto || '').trim()) return texto;
+                const chaveCache = segModo + '|' + personagemAtual() + '|' + texto.length + '|' + assinaturaFatos900 + '|' + qrHash(texto);
+                let r = _filtroResumoCache900.get(chaveCache);
+                if (!r) {
+                    r = Spade9.filtrarResumo(texto, Mem.rp.fatos, personagemAtual());
+                    _filtroResumoCache900.set(chaveCache, r);
+                    while (_filtroResumoCache900.size > 128) _filtroResumoCache900.delete(_filtroResumoCache900.keys().next().value);
+                }
+                r.removidas.forEach((x) => segInfo.removidas.push({ ...x, onde }));
+                return segModo === 'filtrar' ? r.texto : texto;
+            };
             const custo = (t) => estimarTokens(t) + 12;
             let usado = 0;
             const escolha = new Map();
             for (let i = lista.length - 1; i >= 0; i--) {
                 const x = lista[i], cheio = String(x.resumo).trim(), curto = String(x.resumoCurto || '').trim();
-                const t = curto && usado + custo(cheio) > teto ? curto : cheio;
+                const t = filtrar900(curto && usado + custo(cheio) > teto ? curto : cheio, tr828('capítulo ', 'chapter ') + x.n);
                 usado += custo(t);
                 escolha.set(x.n, t);
             }
@@ -14565,13 +15717,13 @@
             const novo = c.novo?.ativo
                 ? tr828('## CAPÍTULO NOVO\n', '## NEW CHAPTER\n') + tr828(CAP_INSTR, CAP_INSTR_EN).split('{{user}}').join(ctx().name1 || '{{user}}').split('{{char}}').join(personagemAtual() || '{{char}}') + (nota ? tr828('\nRumo sugerido pelo autor para este capítulo: ','\nDirection suggested by the author for this chapter: ') + nota : '')
                 : '';
-            const t = String(c.ctx?.texto || '').trim();
+            const t = filtrar900(String(c.ctx?.texto || '').trim(), tr828('contexto resumido', 'summarized context'));
             const ctxT = t ? tr828('## CONTEXTO RESUMIDO\nResumo das mensagens antigas do capítulo atual (já aconteceu; as mensagens recentes vêm literais logo abaixo).\n','## SUMMARIZED CONTEXT\nSummary of the older messages of the current chapter (already happened; recent messages follow verbatim below).\n') + t : '';
-            const lv = String(c.consequencias?.texto || '').trim();
+            const lv = filtrar900(String(c.consequencias?.texto || '').trim(), tr828('livro de consequências', 'consequences ledger'));
             const cons = modoConseq() === 'manual' && lv
                 ? tr828('## CONSEQUÊNCIAS EM ANDAMENTO\nMarcas que ainda pesam agora, escritas pelo autor. Trate como fato; o peso só diminui com tempo ou atitude concreta.\n','## ONGOING CONSEQUENCES\nMarks that still weigh now, written by the author. Treat as fact; their weight only lessens with time or concrete action.\n') + lv
                 : '';
-            return { caps, novo, ctx: ctxT, cons, tokensCaps: usado, excede: usado > teto };
+            return { caps, novo, ctx: ctxT, cons, tokensCaps: usado, excede: usado > teto, segredos900: segInfo };
         }
         // ---- aviso de contexto (Parte B): só estimativa local, sem API ----
         let _capPrev = { t: 0, k: '', p: null };
@@ -14787,7 +15939,7 @@
             }
             if (!linhas.length) throw new Error(tr828('Nenhuma mensagem visível para exportar neste intervalo.', "No visible message to export in this range."));
             const alvo = inteiro ? tr828('resumo do CAPÍTULO que terminou (~1.000-1.500 tokens; versão curta opcional de ~200-300 tokens)', "summary of the CHAPTER that ended (~1,000-1,500 tokens; optional short version of ~200-300 tokens)") : tr828('resumo de CONTEXTO (~1.000-1.500 tokens)', "CONTEXT summary (~1,000-1,500 tokens)");
-            const cab = tr828('Spade — exportação para resumir\nChat: ', "Spade — export for summarizing\nChat: ") + personagemAtual() + tr828(' · mensagens ', " · messages ") + ini + tr828(' a ', ' to ') + (limite - 1) + tr828('\nPeça a um Claude: escreva o ', "\nAsk a Claude: write the ") + alvo + tr828(', em português, no passado, só fatos e estado emocional/relacional relevante, sem inventar.\n', ", in English, in the past tense, only facts and relevant emotional/relational state, without inventing.\n") +
+            const cab = tr828('Spade — exportação para resumir\nChat: ', "Spade — export for summarizing\nChat: ") + personagemAtual() + tr828(' · mensagens ', " · messages ") + ini + tr828(' a ', ' to ') + (limite - 1) + tr828('\nPeça a um Claude: escreva o ', "\nAsk a Claude: write the ") + alvo + tr828(', em português, no passado, só fatos e estado emocional/relacional relevante, sem inventar. IMPORTANTE: não inclua segredos nem fatos privados que nem todas as pessoas presentes sabem (esconderijos, códigos, dívidas, mentiras, planos escondidos); esses ficam na memória etiquetada da Spade, fora do resumo.\n', ", in English, in the past tense, only facts and relevant emotional/relational state, without inventing. IMPORTANT: do not include secrets or private facts that not everyone present knows (hiding places, codes, debts, lies, hidden plans); those live in Spade’s tagged memory, outside the summary.\n") +
                 (c?.ctx?.texto ? tr828('\n=== RESUMO DE CONTEXTO ANTERIOR (deste capítulo; incorpore ao novo) ===\n', "\n=== PREVIOUS CONTEXT SUMMARY (of this chapter; fold it into the new one) ===\n") + c.ctx.texto + '\n' : '') + tr828('\n=== MENSAGENS ===\n', "\n=== MESSAGES ===\n");
             const livro = capLivroInfo();
             const cabCons = livro.on
@@ -14818,6 +15970,13 @@
         function capResumoValido(m) {
             const texto = m.querySelector('[data-cap="texto"]').value.trim();
             if (!texto) throw new Error(tr828('Cole ou anexe o resumo.', "Paste or attach the summary."));
+            // 9.0.0-beta — varredura local: frase que entrega segredo que a personagem não sabe
+            if (getConfig().segredoResumo900 !== 'desligado') {
+                const r = Spade9.filtrarResumo(texto, Mem.rp.fatos, personagemAtual());
+                if (r.removidas.length && !window.confirm(
+                    tr828('Atenção: ', "Heads up: ") + r.removidas.length + tr828(' frase(s) deste resumo parecem entregar segredo que ', " sentence(s) in this summary seem to give away a secret that ") + personagemAtual() + tr828(' não sabe. O resumo é guardado inteiro, mas essas frases ficam fora do prompt enquanto ela não souber (modo atual: ', " does not know. The summary is stored whole, but those sentences stay out of the prompt while they do not know (current mode: ") + (getConfig().segredoResumo900 === 'filtrar' ? tr828('filtrar', 'filter') : tr828('só avisar — vão entrar no prompt!', 'warn only — they WILL go into the prompt!')) + tr828('). Continuar?', "). Continue?")))
+                    throw new Error(tr828('Cancelado para revisar o resumo.', "Cancelled to review the summary."));
+            }
             const t = estimarTokens(texto);
             if (t > 2000 && !window.confirm(tr828('O resumo tem ~', "The summary is ~") + fmtNum(t) + tr828(' tokens (alvo: 1.000-1.500). Usar mesmo assim?', " tokens (target: 1,000-1,500). Use it anyway?"))) throw new Error(tr828('Cancelado.', "Cancelled."));
             return texto;
@@ -14845,17 +16004,17 @@
             const bar = '<div class="spd-barra" style="margin:10px 0 4px"><i class="' + (k.pct >= 100 ? 'ruim' : '') + '" style="width:' + Math.min(100, k.pct) + '%"></i></div>';
             const vis = capPronto() ? capVisiveis(c).length : 0;
             const caps = (c.capitulos || []).slice().sort((a, b2) => a.n - b2.n).map((x) =>
-                tr828('<div class="spd-fato"><div class="tx"><b>Capítulo ', "<div class=\"spd-fato\"><div class=\"tx\"><b>Chapter ") + x.n + (x.titulo ? ' — ' + esc(x.titulo) : '') + '</b><br><small>' + fmtNum(estimarTokens(x.resumo)) + ' tokens' + (x.resumoCurto ? ' · curta ' + fmtNum(estimarTokens(x.resumoCurto)) : tr828(' · sem versão curta', " · no short version")) + ' · msgs ' + x.msgIni + '–' + x.msgFim + '</small></div><button class="spd-btn pq" data-a="cap-curto" data-n="' + x.n + tr828('">Resumo curto</button></div>', "\">Short summary</button></div>")
+                tr828('<div class="spd-fato"><div class="tx"><b>Capítulo ', "<div class=\"spd-fato\"><div class=\"tx\"><b>Chapter ") + x.n + (x.titulo ? ' — ' + esc(x.titulo) : '') + '</b><br><small>' + fmtNum(estimarTokens(x.resumo)) + ' tokens' + (x.resumoCurto ? tr828(' · curta ', ' · short ') + fmtNum(estimarTokens(x.resumoCurto)) : tr828(' · sem versão curta', " · no short version")) + ' · msgs ' + x.msgIni + '–' + x.msgFim + '</small></div><button class="spd-btn pq" data-a="cap-curto" data-n="' + x.n + tr828('">Resumo curto</button></div>', "\">Short summary</button></div>")
             ).join('');
             return tr828('<div class="spd-gaveta"><h4>Contexto e capítulos <span class="u">', "<div class=\"spd-gaveta\"><h4>Context and chapters <span class=\"u\">") + fmtNum(k.tokens) + ' / ' + fmtNum(k.limite) + '</span></h4>' + bar +
                 '<div class="sub">' + esc(k.fonte) + '. ' + (k.pct >= 100 ? tr828('No limite: compacte ou feche o capítulo.', "At the limit: compact or close the chapter.") : k.pct >= 90 ? tr828('Passou de 90%: hora de compactar ou fechar o capítulo.', "Over 90%: time to compact or close the chapter.") : tr828('Só um aviso; nada é bloqueado.', "Just a warning; nothing is blocked.")) + '</div>' +
                 tr828('<div class="sub" style="margin-top:8px"><b>Compactar</b> = resume as mensagens antigas e continua o mesmo capítulo. <b>Fechar capítulo</b> = decisão criativa quando um arco termina. Resumos são escritos fora (exporte, peça a um Claude, cole aqui). Nenhuma chamada de IA.</div>', "<div class=\"sub\" style=\"margin-top:8px\"><b>Compact</b> = summarizes old messages and continues the same chapter. <b>Close chapter</b> = a creative decision when an arc ends. Summaries are written outside (export, ask a Claude, paste here). No AI calls.</div>") +
-                tr828('<div class="sub">Capítulo atual: ', "<div class=\"sub\">Current chapter: ") + ((c.capitulos || []).length + 1) + (c.tituloAtual ? ' — ' + esc(c.tituloAtual) : '') + ' · ' + vis + tr828(' mensagens visíveis · memória de contexto: ', " visible messages · context memory: ") + (c.ctx?.texto ? fmtNum(estimarTokens(c.ctx.texto)) + ' tokens' : 'vazia') + '</div>' +
+                tr828('<div class="sub">Capítulo atual: ', "<div class=\"sub\">Current chapter: ") + ((c.capitulos || []).length + 1) + (c.tituloAtual ? ' — ' + esc(c.tituloAtual) : '') + ' · ' + vis + tr828(' mensagens visíveis · memória de contexto: ', " visible messages · context memory: ") + (c.ctx?.texto ? fmtNum(estimarTokens(c.ctx.texto)) + ' tokens' : tr828('vazia', 'empty')) + '</div>' +
                 tr828('<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="spd-btn" data-a="cap-exportar">Exportar para resumir</button><button class="spd-btn" data-a="cap-exportar-cap">Exportar capítulo inteiro</button><button class="spd-btn ciano" data-a="cap-compactar">Compactar contexto</button><button class="spd-btn ciano" data-a="cap-fechar">Fechar capítulo</button>', "<div style=\"display:flex;gap:8px;margin-top:12px;flex-wrap:wrap\"><button class=\"spd-btn\" data-a=\"cap-exportar\">Export to summarize</button><button class=\"spd-btn\" data-a=\"cap-exportar-cap\">Export whole chapter</button><button class=\"spd-btn ciano\" data-a=\"cap-compactar\">Compact context</button><button class=\"spd-btn ciano\" data-a=\"cap-fechar\">Close chapter</button>") +
-                (c.desfazer ? tr828('<button class="spd-btn perigo" data-a="cap-desfazer">Desfazer última (', "<button class=\"spd-btn perigo\" data-a=\"cap-desfazer\">Undo last (") + esc(c.desfazer.tipo) + ')</button>' : '') + '</div>' +
+                (c.desfazer ? tr828('<button class="spd-btn perigo" data-a="cap-desfazer">Desfazer última (', "<button class=\"spd-btn perigo\" data-a=\"cap-desfazer\">Undo last (") + esc({ compactar: tr828('compactar', 'compaction'), fechar: tr828('fechar capítulo', 'close chapter') }[c.desfazer.tipo] || c.desfazer.tipo) + ')</button>' : '') + '</div>' +
                 (caps ? tr828('<div style="margin-top:12px"><div class="sub">Resumos de capítulos no prompt: ', "<div style=\"margin-top:12px\"><div class=\"sub\">Chapter summaries in the prompt: ") + fmtNum(b.tokensCaps) + ' / ' + fmtNum(cfg.capTeto825) + ' tokens' + (b.excede ? tr828(' — acima do orçamento: anexe versões curtas aos capítulos antigos.', " — over budget: attach short versions to old chapters.") : '') + '</div>' + caps + '</div>' : '') +
                 capLivroHtml() +
-                (c.novo ? tr828('<div class="spd-aviso" style="margin-top:10px">Instrução de capítulo novo ', "<div class=\"spd-aviso\" style=\"margin-top:10px\">New chapter instruction ") + (c.novo.ativo ? 'ativa' : 'desligada') + tr828(' (capítulo ', " (chapter ") + esc(c.novo.n) + (c.novo.nota ? tr828(' · nota: ', ' · note: ') + esc(c.novo.nota) : '') + '). <button class="spd-btn pq" data-a="cap-instr">' + (c.novo.ativo ? tr828('Remover do prompt', "Remove from prompt") : tr828('Voltar ao prompt', "Back into the prompt")) + '</button></div>' : '') +
+                (c.novo ? tr828('<div class="spd-aviso" style="margin-top:10px">Instrução de capítulo novo ', "<div class=\"spd-aviso\" style=\"margin-top:10px\">New chapter instruction ") + (c.novo.ativo ? tr828('ativa', 'on') : tr828('desligada', 'off')) + tr828(' (capítulo ', " (chapter ") + esc(c.novo.n) + (c.novo.nota ? tr828(' · nota: ', ' · note: ') + esc(c.novo.nota) : '') + '). <button class="spd-btn pq" data-a="cap-instr">' + (c.novo.ativo ? tr828('Remover do prompt', "Remove from prompt") : tr828('Voltar ao prompt', "Back into the prompt")) + '</button></div>' : '') +
                 '<div class="spd-grid2" style="margin-top:10px">' + campoCfg('ctxLimite825', tr828('Limite de contexto (tokens)', "Context limit (tokens)"), 'number') + campoCfg('ctxManter825', tr828('Mensagens recentes mantidas', "Recent messages kept"), 'number') + campoCfg('capTeto825', tr828('Orçamento dos resumos de capítulos', "Chapter summary budget"), 'number') + '</div></div>';
         }
         const CAP_ACOES = {

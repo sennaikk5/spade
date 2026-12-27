@@ -1,12 +1,12 @@
 {
-    "display_name": "Spade \u2014 Living RP System",
+    "display_name": "Spade — Living RP System",
     "loading_order": 100,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "style.css",
     "author": "Senna",
-    "version": "8.30.2",
+    "version": "9.0.0-beta",
     "homePage": "https://github.com/sennaikk5/spade",
     "auto_update": false,
     "generate_interceptor": "Spade_interceptGeneration"
